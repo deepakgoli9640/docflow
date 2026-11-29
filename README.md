@@ -102,7 +102,7 @@ memory=3GB
 swap=4GB
 ```
 
-then run `wsl --shutdown` and start Docker Desktop again. Close Chrome tabs and the IDE during the first build.
+then run `wsl --shutdown` and start Docker Desktop again (this limit suits the lite stack; the dev container needs 8 GB or more). Close Chrome tabs and the IDE during the first build.
 To try the other services, run their tests one module at a time (`mvnw.cmd -pl services/refund-service -am verify`)
 or use a cloud machine (GitHub Codespaces, or the public demo server below).
 
@@ -112,6 +112,9 @@ Open a codespace on this repository (**Code → Codespaces**, 4-core machine): i
 services and starts the whole stack with demo data by itself, in about 12–15 minutes the first time. Then
 `./scripts/run-postman.sh` runs every Postman request. Ports, Postman desktop and free-hour tips:
 [docs/codespaces.md](docs/codespaces.md).
+
+The same container also runs on your own computer with VS Code **Dev Containers** (Docker Desktop with 8 GB or
+more for Docker): [docs/dev-containers.md](docs/dev-containers.md).
 
 ## Public demo server (cloud)
 
