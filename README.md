@@ -116,6 +116,9 @@ services and starts the whole stack with demo data by itself, in about 12–15 m
 The same container also runs on your own computer with VS Code **Dev Containers** (Docker Desktop with 8 GB or
 more for Docker): [docs/dev-containers.md](docs/dev-containers.md).
 
+**Databases:** double-click `open-db.bat` to open any service's database in psql or pgAdmin (works with
+`start-hpg.bat` and with the dev container).
+
 ## Public demo server (cloud)
 
 On a fresh Ubuntu 22.04/24.04 server with about 4 GB RAM (AWS, Google Cloud, Azure, DigitalOcean, ...), open ports

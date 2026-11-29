@@ -63,7 +63,21 @@ Demo sign-in details (hospital API key, operations secret): `cat .devcontainer/.
 
 If a page does not open, check the **Ports** tab: the port must be listed (otherwise **Forward a Port**).
 
-## 5. Postman
+## 5. Databases
+
+Double-click **`open-db.bat`** in the project folder on Windows (the dev container must be open in VS Code). It
+finds HPG's Postgres (VS Code forwards port 5432; if a PostgreSQL installed on Windows already uses 5432, VS Code
+picks the next free port and the script finds it), reads the password from `deploy\env\.env`, and shows a menu:
+a number opens that database in psql, **P** starts pgAdmin with the password on the clipboard.
+`open-db.bat payment_db` opens one database directly. It needs PostgreSQL or pgAdmin installed on Windows.
+
+In pgAdmin, register the server once: host `localhost`, the port the script prints, maintenance database
+`postgres`, user `postgres`. Look, but avoid editing rows by hand: services can get out of step.
+
+Without Windows tools, in the VS Code terminal:
+`docker compose -f deploy/docker-compose.yml exec postgres psql -U postgres -d payment_db`
+
+## 6. Postman
 
 **Every request at once**, in the VS Code terminal: `./scripts/run-postman.sh` (should end with 0 failed).
 
@@ -75,13 +89,13 @@ If a page does not open, check the **Ports** tab: the port must be listed (other
 
 Walkthrough of every request: [postman-guide.md](postman-guide.md).
 
-## 6. Claude Code
+## 7. Claude Code
 
 The container has Claude Code: the Claude icon in the side bar opens its chat panel, `claude` runs it in the
 terminal. When you sign in and the browser says it is done but VS Code keeps waiting, copy the code the browser
 shows and paste it into the terminal or panel. The sign-in is kept across rebuilds.
 
-## 7. Everyday commands (VS Code terminal)
+## 8. Everyday commands (VS Code terminal)
 
 | Task | Command |
 |---|---|
@@ -95,7 +109,7 @@ shows and paste it into the terminal or panel. The sign-in is kept across rebuil
 
 `--profile '*'` is needed because every service belongs to a profile: without it, `docker compose stop` stops nothing.
 
-## 8. Troubleshooting
+## 9. Troubleshooting
 
 | Problem | Fix |
 |---|---|
@@ -103,4 +117,5 @@ shows and paste it into the terminal or panel. The sign-in is kept across rebuil
 | `Bind for 0.0.0.0:8080 failed: port is already allocated` | A stack from `start-hpg.bat` is still running: `stop-hpg.bat` |
 | `Docker is not running` in the terminal | Wait a minute and run `bash .devcontainer/start.sh`, or F1 → **Dev Containers: Rebuild Container** |
 | Postman: 404 or connection refused | `baseUrl` must be exactly `http://localhost:8080`, and port 8080 must be in the Ports tab |
+| `open-db.bat`: database not reachable | Keep the dev container open; the Ports tab must list 5432 |
 | Postman: 400 / 401 on the operations token | `opsClientSecret` is empty or wrong: copy it again from `deploy/env/.env` |
