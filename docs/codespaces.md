@@ -3,6 +3,8 @@
 A codespace sets itself up: it installs Java 21, Docker and Node, builds every service, and starts the whole
 stack with demo data. You only open it and wait.
 
+To run the same setup on your own computer with VS Code Dev Containers, see [dev-containers.md](dev-containers.md).
+
 ## Create it (once)
 
 1. On https://github.com/deepakgoli9640/docflow: **Code → Codespaces → ⋯ → New with options**.
