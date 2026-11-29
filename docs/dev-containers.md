@@ -74,6 +74,9 @@ a number opens that database in psql, **P** starts pgAdmin with the password on 
 In pgAdmin, register the server once: host `localhost`, the port the script prints, maintenance database
 `postgres`, user `postgres`. Look, but avoid editing rows by hand: services can get out of step.
 
+Inside VS Code: the PostgreSQL extension (elephant icon) is installed; connect it as described in
+[codespaces.md](codespaces.md#databases).
+
 Without Windows tools, in the VS Code terminal:
 `docker compose -f deploy/docker-compose.yml exec postgres psql -U postgres -d payment_db`
 
