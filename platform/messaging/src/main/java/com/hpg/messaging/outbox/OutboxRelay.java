@@ -15,7 +15,10 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -27,8 +30,11 @@ import java.util.concurrent.TimeUnit;
  *   <li><b>One active relay per service.</b> Each batch first takes a transaction-scoped Postgres advisory
  *       lock; replicas that do not get it skip the round. Two relays working side by side could publish
  *       later events of a payment before earlier ones.</li>
- *   <li><b>Order.</b> Rows are read by {@code id}. If a send fails the batch <em>stops</em>, so nothing
- *       later overtakes the failed row.</li>
+ *   <li><b>Order.</b> Rows are read by {@code id}. Rows with different message keys are sent without waiting
+ *       for each other (Kafka only orders within a key's partition), so a batch costs about one round trip
+ *       instead of one per row. A row is sent only after the previous row with the <em>same</em> key was
+ *       acknowledged, so no event overtakes an earlier event of its key. Once a failure is seen nothing more is
+ *       sent; failed and unsent rows stay unpublished and are retried, oldest first, next round.</li>
  *   <li><b>At least once.</b> A row is marked published only after Kafka acknowledged it ({@code acks=all}).
  *       A crash in between republishes it; consumers deduplicate by {@code eventId}.</li>
  * </ul>
@@ -81,21 +87,38 @@ public class OutboxRelay implements SmartLifecycle {
                     properties.batchSize());
             List<Object[]> done = new ArrayList<>();
             Timestamp now = Timestamp.from(clock.instant());
+            List<InFlight> inFlight = new ArrayList<>(rows.size());
+            Map<String, InFlight> lastByKey = new HashMap<>();
+            boolean failed = false;
             for (Row row : rows) {
-                try {
-                    send(row);
-                    done.add(new Object[] {now, row.id()});
-                } catch (Exception e) {
-                    String error = rootMessage(e);
-                    log.warn("Outbox relay could not publish id={} eventType={} topic={}: {}. Stopping this batch "
-                            + "to preserve order.", row.id(), row.eventType(), row.topic(), error);
-                    jdbc.update("UPDATE outbox_events SET attempts = attempts + 1, last_error = ? WHERE id = ?",
-                            truncate(error, 1000), row.id());
-                    if (e instanceof InterruptedException) {
-                        Thread.currentThread().interrupt();
-                    }
+                InFlight previous = row.key() == null ? null : lastByKey.get(row.key());
+                if (previous != null && !await(previous)) {
+                    failed = true;          // an earlier event of this key failed: don't let this one overtake it
                     break;
                 }
+                InFlight sending;
+                try {
+                    sending = new InFlight(row, send(row));
+                } catch (RuntimeException e) {
+                    recordFailure(row, e);  // e.g. serialization or a closed producer: failed before it was sent
+                    failed = true;
+                    break;
+                }
+                inFlight.add(sending);
+                if (row.key() != null) {
+                    lastByKey.put(row.key(), sending);
+                }
+            }
+            for (InFlight sending : inFlight) {
+                if (await(sending)) {
+                    done.add(new Object[] {now, sending.row().id()});
+                } else {
+                    failed = true;
+                }
+            }
+            if (failed) {
+                log.warn("Outbox relay stopped this batch after a failed send to keep each key's events in order; "
+                        + "{} of {} rows published, the rest are retried next round.", done.size(), rows.size());
             }
             if (!done.isEmpty()) {
                 jdbc.batchUpdate("UPDATE outbox_events SET published_at = ?, attempts = attempts + 1 WHERE id = ?", done);
@@ -112,7 +135,48 @@ public class OutboxRelay implements SmartLifecycle {
                 Timestamp.from(cutoff));
     }
 
-    private void send(Row row) throws Exception {
+    /** A send that has been handed to the producer; {@code outcome} is cached once awaited. */
+    private static final class InFlight {
+        private final Row row;
+        private final CompletableFuture<?> future;
+        private Boolean outcome;
+
+        InFlight(Row row, CompletableFuture<?> future) {
+            this.row = row;
+            this.future = future;
+        }
+
+        Row row() {
+            return row;
+        }
+    }
+
+    /** Waits for Kafka's acknowledgement. @return true if the row was stored by Kafka */
+    private boolean await(InFlight sending) {
+        if (sending.outcome == null) {
+            try {
+                sending.future.get(properties.sendTimeout().toMillis(), TimeUnit.MILLISECONDS);
+                sending.outcome = true;
+            } catch (Exception e) {
+                if (e instanceof InterruptedException) {
+                    Thread.currentThread().interrupt();
+                }
+                recordFailure(sending.row(), e);
+                sending.outcome = false;
+            }
+        }
+        return sending.outcome;
+    }
+
+    private void recordFailure(Row row, Exception e) {
+        String error = rootMessage(e);
+        log.warn("Outbox relay could not publish id={} eventType={} topic={}: {}", row.id(), row.eventType(),
+                row.topic(), error);
+        jdbc.update("UPDATE outbox_events SET attempts = attempts + 1, last_error = ? WHERE id = ?",
+                truncate(error, 1000), row.id());
+    }
+
+    private CompletableFuture<?> send(Row row) {
         ProducerRecord<String, String> record = new ProducerRecord<>(row.topic(), row.key(), row.payload());
         record.headers().add(new RecordHeader("eventId", row.eventId().getBytes(StandardCharsets.UTF_8)));
         record.headers().add(new RecordHeader("eventType", row.eventType().getBytes(StandardCharsets.UTF_8)));
@@ -121,7 +185,7 @@ public class OutboxRelay implements SmartLifecycle {
             // observations pick it up, so one trace spans request -> outbox -> Kafka -> consumers.
             record.headers().add(new RecordHeader("traceparent", row.traceparent().getBytes(StandardCharsets.UTF_8)));
         }
-        kafka.send(record).get(properties.sendTimeout().toMillis(), TimeUnit.MILLISECONDS);
+        return kafka.send(record);
     }
 
     private void tick() {

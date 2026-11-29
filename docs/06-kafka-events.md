@@ -119,13 +119,18 @@ flowchart LR
 
 - The business change and the event are committed **atomically**. There is no "saved but not
   published" or "published but rolled back" window.
-- The relay preserves order: it processes rows by `id` (a sequence), and if sending a row fails it
-  **stops the batch** rather than skipping ahead, so later events for the same payment are never
-  published before earlier ones.
-- One active relay per service (ShedLock). Throughput is plenty for this system; with higher volume,
+- The relay preserves order: it processes rows by `id` (a sequence). Rows with different message keys
+  are sent without waiting for each other, so a batch costs about one Kafka round trip instead of one
+  per row; a row is sent only after the previous row with the **same key** was acknowledged. Once a
+  send fails it **stops the batch** rather than skipping ahead, so later events for the same payment
+  are never published before earlier ones; failed and unsent rows are retried next round.
+- One active relay per service (advisory lock). Throughput is plenty for this system; with higher volume,
   rows can be sharded by `hash(aggregate_id) % N` across N relays without breaking per-key order.
 - Published rows are deleted by a cleanup job after 7 days (outbox rows are transport, not records —
   the business tables and the ledger are the records).
+- On the consumer side, `processed_events` markers are deleted after 14 days (longer than the topics'
+  retention, so a redelivery is still recognised) by an hourly job in refund-, notification- and
+  transaction-service, using an index on `processed_at`.
 - If Kafka is down, rows accumulate; the API keeps working; the relay drains the backlog when Kafka
   returns. Metric: `outbox_pending_events` with an alert.
 - **Production option:** Debezium CDC reading the Postgres WAL instead of polling (lower latency, no
