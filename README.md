@@ -36,6 +36,10 @@ PostgreSQL · Flyway · Kafka · Redis · Testcontainers · Docker Compose
 Start with [docs/README.md](docs/README.md). Architecture, lifecycles, data model, API contracts,
 security, failure handling and every design decision (with alternatives) are documented there.
 
+New to the project? Read [The Hospital Money Helpers](docs/the-hospital-money-helpers.pdf) first: an
+illustrated textbook (PDF, 24 pages) that explains every feature with everyday stories, simple enough for a
+school student, with a word list and a quiz.
+
 ## Repository layout
 
 ```
