@@ -21,6 +21,9 @@ contact details.
 
 ## Reading order
 
+New to the project? Start with [The Hospital Money Helpers](the-hospital-money-helpers.pdf), a plain-language
+textbook (PDF) that explains every feature with everyday stories, then come back to the documents below.
+
 | # | Document | What it answers |
 |---|----------|-----------------|
 | 01 | [Architecture overview](01-architecture-overview.md) | Scope, actors, services, boundaries, communication patterns, high-level diagram |
