@@ -39,7 +39,8 @@
         "vscjava.vscode-java-pack",
         "vmware.vscode-boot-dev-pack",
         "ms-azuretools.vscode-docker",
-        "Postman.postman-for-vscode"
+        "Postman.postman-for-vscode",
+        "ms-ossdata.vscode-pgsql"          // PostgreSQL: browse and query the databases (docs/codespaces.md)
       ]
     },
     "codespaces": {

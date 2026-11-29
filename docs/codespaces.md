@@ -50,6 +50,16 @@ environment with `baseUrl` = `http://localhost:8080` and `opsClientSecret` = the
 
 Anyone with a public port's address can call it: set it back to **Private** when you are done.
 
+## Databases
+
+The codespace has Microsoft's **PostgreSQL** extension (elephant icon in the side bar). **Add Connection** with
+server `localhost`, port `5432`, user `postgres`, database `postgres`, and the password from
+`grep '^POSTGRES_PASSWORD=' deploy/env/.env | cut -d= -f2-`. All six service databases (`merchant_db`,
+`payment_db`, `refund_db`, `transaction_db`, `notification_db`, `recon_db`) then appear with their tables. Look,
+but avoid editing rows by hand: services can get out of step.
+
+In the terminal instead: `docker compose -f deploy/docker-compose.yml exec postgres psql -U postgres -d payment_db`
+
 ## Everyday commands
 
 | Task | Command |
