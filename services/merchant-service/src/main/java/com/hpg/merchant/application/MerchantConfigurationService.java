@@ -130,6 +130,12 @@ public class MerchantConfigurationService {
             throw new BusinessException(MerchantErrorCode.INVALID_LIMITS,
                     "Limits must satisfy minAmount <= maxAmountPerTransaction <= dailyLimit.");
         }
+        Money threshold = s.refundApprovalThreshold();
+        if (threshold != null && (threshold.amount().signum() <= 0 || threshold.isGreaterThan(s.maxAmountPerTransaction()))) {
+            // A refund never exceeds its payment, so a threshold above maxAmountPerTransaction would never apply.
+            throw new BusinessException(MerchantErrorCode.INVALID_LIMITS,
+                    "refundApprovalThreshold must be greater than 0 and at most maxAmountPerTransaction.");
+        }
         requireRange("paymentTtlMinutes", s.paymentTtlMinutes(), limits.minPaymentTtlMinutes(), limits.maxPaymentTtlMinutes());
         requireRange("maxAttempts", s.maxAttempts(), 1, limits.maxAttempts());
         requireRange("refundWindowDays", s.refundWindowDays(), 1, limits.maxRefundWindowDays());

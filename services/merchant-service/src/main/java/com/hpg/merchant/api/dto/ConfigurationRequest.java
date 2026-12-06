@@ -13,7 +13,10 @@ import jakarta.validation.constraints.Size;
 
 import java.util.Set;
 
-/** Full configuration (PUT replaces everything). Platform maximums are checked in the service. */
+/**
+ * Full configuration (PUT replaces everything). Platform maximums are checked in the service.
+ * {@code refundApprovalThreshold} is optional: omitted or null means no refund needs approval.
+ */
 public record ConfigurationRequest(
         @NotEmpty Set<PaymentMethod> enabledMethods,
         @NotNull CaptureMode captureMode,

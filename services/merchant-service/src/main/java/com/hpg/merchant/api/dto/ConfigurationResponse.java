@@ -16,6 +16,7 @@ public record ConfigurationResponse(
         Money minAmount,
         Money maxAmountPerTransaction,
         Money dailyLimit,
+        Money refundApprovalThreshold,
         int paymentTtlMinutes,
         int maxAttempts,
         int refundWindowDays,
@@ -28,7 +29,7 @@ public record ConfigurationResponse(
     public static ConfigurationResponse from(MerchantConfiguration c) {
         PaymentSettings s = c.settings();
         return new ConfigurationResponse(new TreeSet<>(s.enabledMethods()), s.captureMode(), s.minAmount(),
-                s.maxAmountPerTransaction(), s.dailyLimit(), s.paymentTtlMinutes(), s.maxAttempts(),
+                s.maxAmountPerTransaction(), s.dailyLimit(), s.refundApprovalThreshold(), s.paymentTtlMinutes(), s.maxAttempts(),
                 s.refundWindowDays(), s.webhookUrl(), c.getWebhookSecret() != null, s.notifyPatientEmail(),
                 s.notifyPatientSms(), c.getUpdatedAt());
     }
