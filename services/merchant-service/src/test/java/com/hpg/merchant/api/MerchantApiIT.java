@@ -375,6 +375,43 @@ class MerchantApiIT {
                     .andExpect(jsonPath("$.webhookUrl").value("https://his.cityhospital.example/hpg/webhooks"));
         }
 
+        /** HPG-142: optional. Omitted = no approval needed, so clients that don't know the field keep working. */
+        @Test
+        void refundApprovalThresholdIsOptionalAndCanBeTurnedOff() throws Exception {
+            RegisteredMerchant m = api.register(uniqueEmail());
+            String token = api.token(m.keyId(), m.keySecret());
+            mvc.perform(get("/api/v1/merchants/me/configuration").header(HttpHeaders.AUTHORIZATION, bearer(token)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.refundApprovalThreshold").doesNotExist());
+
+            String withThreshold = VALID.replace("\"paymentTtlMinutes\"",
+                    "\"refundApprovalThreshold\":{\"amount\":\"10000.00\",\"currency\":\"INR\"},\"paymentTtlMinutes\"");
+            mvc.perform(put("/api/v1/merchants/me/configuration").header(HttpHeaders.AUTHORIZATION, bearer(token))
+                            .contentType(MediaType.APPLICATION_JSON).content(withThreshold))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.refundApprovalThreshold.amount").value("10000.00"));
+            mvc.perform(get("/api/v1/merchants/me/configuration").header(HttpHeaders.AUTHORIZATION, bearer(token)))
+                    .andExpect(jsonPath("$.refundApprovalThreshold.amount").value("10000.00"));
+
+            // PUT replaces everything: leaving the field out turns approval off again.
+            mvc.perform(put("/api/v1/merchants/me/configuration").header(HttpHeaders.AUTHORIZATION, bearer(token))
+                            .contentType(MediaType.APPLICATION_JSON).content(VALID))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.refundApprovalThreshold").doesNotExist());
+        }
+
+        @Test
+        void rejectsRefundApprovalThresholdAbovePerPaymentMaximum() throws Exception {
+            RegisteredMerchant m = api.register(uniqueEmail());
+            mvc.perform(put("/api/v1/merchants/me/configuration")
+                            .header(HttpHeaders.AUTHORIZATION, bearer(api.token(m.keyId(), m.keySecret())))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(VALID.replace("\"paymentTtlMinutes\"",
+                                    "\"refundApprovalThreshold\":{\"amount\":\"150000.01\",\"currency\":\"INR\"},\"paymentTtlMinutes\"")))
+                    .andExpect(status().isUnprocessableEntity())
+                    .andExpect(jsonPath("$.errorCode").value("INVALID_LIMITS"));
+        }
+
         @Test
         void rejectsLimitAbovePlatformMaximum() throws Exception {
             RegisteredMerchant m = api.register(uniqueEmail());

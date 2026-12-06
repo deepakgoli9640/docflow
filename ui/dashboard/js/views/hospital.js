@@ -519,7 +519,8 @@ export async function settings(main) {
         ['Capture', config.captureMode === 'AUTO' ? 'Automatic' : 'Manual (you capture authorized payments)'],
         ['Per payment', `${money(config.minAmount)} – ${money(config.maxAmountPerTransaction)}`],
         ['Daily limit', money(config.dailyLimit)],
-        ['Refund Approval Threshold', money(config.refundApprovalThreshold)],
+        ['Refund approval', config.refundApprovalThreshold
+          ? `Refunds of ${money(config.refundApprovalThreshold)} or more need approval` : 'Not required'],
         ['Payment link valid for', `${config.paymentTtlMinutes} minutes`],
         ['Attempts per payment', config.maxAttempts],
         ['Refund window', `${config.refundWindowDays} days`],
@@ -556,8 +557,7 @@ function secretShown(title, secret, keyId) {
     h('div', { class: 'link-box' }, h('span', { class: 'muted small' }, 'Secret'), h('code', {}, secret), copyButton(secret)));
 }
 
-function configDialog(
-  c, onDone, webhookOnly) {
+function configDialog(c, onDone, webhookOnly) {
   const spec = webhookOnly
     ? [{ name: 'webhookUrl', label: 'Webhook URL', type: 'url', value: c.webhookUrl, placeholder: 'https://his.hospital.example/hpg/events',
       hint: 'HTTPS only. Leave empty to stop webhooks.' }]
@@ -569,7 +569,8 @@ function configDialog(
       { name: 'minAmount', label: 'Minimum per payment (INR)', required: true, value: c.minAmount.amount, inputmode: 'decimal' },
       { name: 'maxAmountPerTransaction', label: 'Maximum per payment (INR)', required: true, value: c.maxAmountPerTransaction.amount, inputmode: 'decimal' },
       { name: 'dailyLimit', label: 'Daily limit (INR)', required: true, value: c.dailyLimit.amount, inputmode: 'decimal' },
-      { name: 'refundApprovalThreshold', label: 'Refund approval threshold (INR)', required: true, value: c.refundApprovalThreshold.amount, inputmode: 'decimal' },
+      { name: 'refundApprovalThreshold', label: 'Refund approval threshold (INR)', value: c.refundApprovalThreshold?.amount ?? '', inputmode: 'decimal',
+        hint: 'Refunds of this amount or more need a second person to approve. Leave empty: no approval needed.' },
       { name: 'paymentTtlMinutes', label: 'Payment link valid for (minutes)', type: 'number', required: true, min: 1, max: 10080, value: c.paymentTtlMinutes },
       { name: 'maxAttempts', label: 'Attempts per payment', type: 'number', required: true, min: 1, max: 10, value: c.maxAttempts },
       { name: 'refundWindowDays', label: 'Refund window (days)', type: 'number', required: true, min: 1, max: 3650, value: c.refundWindowDays },
@@ -583,7 +584,9 @@ function configDialog(
       minAmount: v.minAmount ? m(v.minAmount) : c.minAmount,
       maxAmountPerTransaction: v.maxAmountPerTransaction ? m(v.maxAmountPerTransaction) : c.maxAmountPerTransaction,
       dailyLimit: v.dailyLimit ? m(v.dailyLimit) : c.dailyLimit,
-      refundApprovalThreshold: v.refundApprovalThreshold ? m(v.refundApprovalThreshold) : c.refundApprovalThreshold,
+      // Optional: an empty field turns approval off (null), so it must not fall back to the old value.
+      refundApprovalThreshold: webhookOnly ? (c.refundApprovalThreshold ?? null)
+        : (v.refundApprovalThreshold ? m(v.refundApprovalThreshold) : null),
       paymentTtlMinutes: Number(v.paymentTtlMinutes ?? c.paymentTtlMinutes),
       maxAttempts: Number(v.maxAttempts ?? c.maxAttempts),
       refundWindowDays: Number(v.refundWindowDays ?? c.refundWindowDays),
