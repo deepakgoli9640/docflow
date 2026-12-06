@@ -33,7 +33,7 @@ publishes OpenAPI 3 docs (springdoc) at `/v3/api-docs` and Swagger UI at `/swagg
 | GET | `/api/v1/admin/merchants/{id}` | OPS | 200 | One merchant |
 | GET | `/api/v1/merchants/me` | MERCHANT | 200 | Profile |
 | PATCH | `/api/v1/merchants/me` | MERCHANT | 200 | Update profile |
-| GET / PUT | `/api/v1/merchants/me/configuration` | MERCHANT | 200 | Methods, limits, capture mode, TTL, webhook URL |
+| GET / PUT | `/api/v1/merchants/me/configuration` | MERCHANT | 200 | Methods, limits, capture mode, TTL, refund approval threshold, webhook URL |
 | POST | `/api/v1/merchants/me/api-keys` | MERCHANT | 201 | Create key; **secret returned once** |
 | GET | `/api/v1/merchants/me/api-keys` | MERCHANT | 200 | List keys (masked) |
 | DELETE | `/api/v1/merchants/me/api-keys/{keyId}` | MERCHANT | 204 | Revoke |
@@ -45,7 +45,12 @@ publishes OpenAPI 3 docs (springdoc) at `/v3/api-docs` and Swagger UI at `/swagg
 Platform maximums (per-transaction, daily, TTL range, attempts, refund window) are platform
 configuration (`hpg.merchant.limits`); merchants choose values within them and anything above is
 rejected with `422 LIMIT_EXCEEDS_PLATFORM_MAXIMUM`. A merchant can hold at most 2 active API keys
-(enough for zero-downtime rotation) and cannot revoke its last active key. Samples:
+(enough for zero-downtime rotation) and cannot revoke its last active key.
+
+`refundApprovalThreshold` (optional `{"amount","currency"}`) marks refunds of at least this amount as
+needing approval (HPG-142, #30). Omitted or `null` means no refund needs approval, which is the default and
+the value for every existing merchant. It must be greater than 0 and at most `maxAmountPerTransaction`
+(`422 INVALID_LIMITS`). It is also carried, optional, in the `MerchantSnapshot` event. Samples:
 [samples/http/merchant.http](../samples/http/merchant.http).
 
 ## 3. Payment service
