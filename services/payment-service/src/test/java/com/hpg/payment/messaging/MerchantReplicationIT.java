@@ -54,7 +54,7 @@ class MerchantReplicationIT {
 
     void snapshot(long version, String status, String captureMode, String displayName) throws Exception {
         var payload = new MerchantSnapshotPayload(merchantId, version, displayName, status, Set.of("UPI", "CARD"),
-                captureMode, Money.inr("1.00"), Money.inr("50000.00"), Money.inr("100000.00"), null, 30, 3, 180, false, true,
+                captureMode, Money.inr("1.00"), Money.inr("50000.00"), Money.inr("100000.00"), Money.inr("1000.00"), 30, 3, 180, false, true,
                 Instant.now());
         var envelope = new EventEnvelope<>(Ids.newId(), MerchantSnapshotPayload.EVENT_TYPE, 1, Instant.now(),
                 "merchant-service", "Merchant", merchantId.toString(), version, merchantId, null, null, payload);

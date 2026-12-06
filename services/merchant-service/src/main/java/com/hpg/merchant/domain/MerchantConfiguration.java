@@ -52,8 +52,7 @@ public class MerchantConfiguration extends AuditableEntity {
     @Column(name = "daily_limit", nullable = false, precision = 19, scale = 2)
     private BigDecimal dailyLimit;
 
-    /** Same currency as the limits; {@code null} = no refund needs approval. */
-    @Column(name = "refund_approval_threshold", precision = 19, scale = 2)
+    @Column(name = "refund_approval_threshold", nullable = false, precision = 19, scale = 2)
     private BigDecimal refundApprovalThreshold;
 
     @Column(name = "payment_ttl_minutes", nullable = false)
@@ -96,8 +95,7 @@ public class MerchantConfiguration extends AuditableEntity {
         this.minAmount = settings.minAmount().amount();
         this.maxAmountPerTxn = settings.maxAmountPerTransaction().amount();
         this.dailyLimit = settings.dailyLimit().amount();
-        this.refundApprovalThreshold = settings.refundApprovalThreshold() == null ? null
-                : settings.refundApprovalThreshold().amount();
+        this.refundApprovalThreshold = settings.refundApprovalThreshold().amount();
         this.paymentTtlMinutes = settings.paymentTtlMinutes();
         this.maxAttempts = settings.maxAttempts();
         this.refundWindowDays = settings.refundWindowDays();
@@ -112,8 +110,7 @@ public class MerchantConfiguration extends AuditableEntity {
 
     public PaymentSettings settings() {
         return new PaymentSettings(EnumSet.copyOf(enabledMethods), captureMode, new Money(minAmount, currency),
-                new Money(maxAmountPerTxn, currency), new Money(dailyLimit, currency),
-                refundApprovalThreshold == null ? null : new Money(refundApprovalThreshold, currency), paymentTtlMinutes,
+                new Money(maxAmountPerTxn, currency), new Money(dailyLimit, currency), new Money(refundApprovalThreshold, currency), paymentTtlMinutes,
                 maxAttempts, refundWindowDays, webhookUrl, notifyPatientEmail, notifyPatientSms);
     }
 

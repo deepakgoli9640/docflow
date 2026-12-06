@@ -28,7 +28,7 @@ public record PaymentSettings(
     }
 
     public PaymentSettings withWebhookUrl(String url) {
-        return new PaymentSettings(enabledMethods, captureMode, minAmount, maxAmountPerTransaction, dailyLimit,
-                refundApprovalThreshold, paymentTtlMinutes, maxAttempts, refundWindowDays, url, notifyPatientEmail, notifyPatientSms);
+        return new PaymentSettings(enabledMethods, captureMode, minAmount, maxAmountPerTransaction, dailyLimit, refundApprovalThreshold,
+                paymentTtlMinutes, maxAttempts, refundWindowDays, url, notifyPatientEmail, notifyPatientSms);
     }
 }
