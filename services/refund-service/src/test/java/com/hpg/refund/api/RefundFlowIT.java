@@ -276,7 +276,7 @@ class RefundFlowIT {
     /** Publishes a merchant snapshot and waits until refund-service holds it. */
     void merchantSnapshot(long version, String status, int refundWindowDays) throws Exception {
         var payload = new com.hpg.events.merchant.MerchantSnapshotPayload(merchantId, version, "City Hospital", status,
-                java.util.Set.of("UPI"), "AUTO", Money.inr("1.00"), Money.inr("50000.00"), Money.inr("100000.00"), 60, 3,
+                java.util.Set.of("UPI"), "AUTO", Money.inr("1.00"), Money.inr("50000.00"), Money.inr("100000.00"), Money.inr("1000.00"), 60, 3,
                 refundWindowDays, false, true, Instant.now());
         var envelope = new EventEnvelope<>(Ids.newId(), "MerchantSnapshot", 1, Instant.now(), "merchant-service", "Merchant",
                 merchantId.toString(), version, merchantId, null, null, payload);

@@ -11,6 +11,7 @@ public record PaymentSettings(
         Money minAmount,
         Money maxAmountPerTransaction,
         Money dailyLimit,
+        Money refundApprovalThreshold,
         int paymentTtlMinutes,
         int maxAttempts,
         int refundWindowDays,
@@ -23,7 +24,7 @@ public record PaymentSettings(
     }
 
     public PaymentSettings withWebhookUrl(String url) {
-        return new PaymentSettings(enabledMethods, captureMode, minAmount, maxAmountPerTransaction, dailyLimit,
+        return new PaymentSettings(enabledMethods, captureMode, minAmount, maxAmountPerTransaction, dailyLimit, refundApprovalThreshold,
                 paymentTtlMinutes, maxAttempts, refundWindowDays, url, notifyPatientEmail, notifyPatientSms);
     }
 }

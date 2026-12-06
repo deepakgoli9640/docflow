@@ -20,6 +20,7 @@ public record ConfigurationRequest(
         @NotNull @Valid MoneyRequest minAmount,
         @NotNull @Valid MoneyRequest maxAmountPerTransaction,
         @NotNull @Valid MoneyRequest dailyLimit,
+        @NotNull @Valid MoneyRequest refundApprovalThreshold,
         @Min(1) @Max(10_080) int paymentTtlMinutes,
         @Min(1) @Max(10) int maxAttempts,
         @Min(1) @Max(3650) int refundWindowDays,
@@ -29,7 +30,7 @@ public record ConfigurationRequest(
 
     public PaymentSettings toSettings() {
         return new PaymentSettings(enabledMethods, captureMode, minAmount.toMoney(),
-                maxAmountPerTransaction.toMoney(), dailyLimit.toMoney(), paymentTtlMinutes, maxAttempts,
+                maxAmountPerTransaction.toMoney(), dailyLimit.toMoney(), refundApprovalThreshold.toMoney(), paymentTtlMinutes, maxAttempts,
                 refundWindowDays, webhookUrl == null || webhookUrl.isBlank() ? null : webhookUrl.trim(),
                 notifyPatientEmail, notifyPatientSms);
     }

@@ -23,6 +23,7 @@ public record MerchantSnapshotPayload(
         Money minAmount,
         Money maxAmountPerTransaction,
         Money dailyLimit,
+        Money refundApprovalThreshold,
         int paymentTtlMinutes,
         int maxAttempts,
         int refundWindowDays,

@@ -44,6 +44,7 @@ public record MerchantProperties(
             @NotNull BigDecimal minAmount,
             @NotNull BigDecimal maxAmountPerTransaction,
             @NotNull BigDecimal dailyLimit,
+            @NotNull BigDecimal refundApprovalThreshold,
             @Min(1) int paymentTtlMinutes,
             @Min(1) int maxAttempts,
             @Min(1) int refundWindowDays,
