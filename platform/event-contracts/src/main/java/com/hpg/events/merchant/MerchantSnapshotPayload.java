@@ -12,6 +12,8 @@ import java.util.UUID;
  * from the beginning rebuilds any replica. Never contains secrets (API keys, webhook secret) or contact PII.
  *
  * @param snapshotVersion increases with every snapshot of this merchant; consumers ignore older versions
+ * @param refundApprovalThreshold refunds of at least this amount need approval; {@code null} = none do.
+ *        Added within v1 (optional), so snapshots published before it read as {@code null}.
  */
 public record MerchantSnapshotPayload(
         UUID merchantId,
@@ -23,6 +25,7 @@ public record MerchantSnapshotPayload(
         Money minAmount,
         Money maxAmountPerTransaction,
         Money dailyLimit,
+        Money refundApprovalThreshold,
         int paymentTtlMinutes,
         int maxAttempts,
         int refundWindowDays,

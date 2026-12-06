@@ -57,7 +57,7 @@ public class MerchantSnapshots {
                 merchant.getDisplayName(), merchant.getStatus().name(),
                 s.enabledMethods().stream().map(Enum::name).collect(java.util.stream.Collectors.toCollection(TreeSet::new)),
                 s.captureMode().name(), s.minAmount(), s.maxAmountPerTransaction(), s.dailyLimit(),
-                s.paymentTtlMinutes(), s.maxAttempts(), s.refundWindowDays(), s.webhookUrl() != null,
+                s.refundApprovalThreshold(), s.paymentTtlMinutes(), s.maxAttempts(), s.refundWindowDays(), s.webhookUrl() != null,
                 s.notifyPatientEmail(), clock.instant());
         outbox.append(Topics.MERCHANT_SNAPSHOTS, "Merchant", merchant.getId().toString(), version, merchant.getId(),
                 MerchantSnapshotPayload.EVENT_TYPE, MerchantSnapshotPayload.CURRENT_VERSION, null, payload);

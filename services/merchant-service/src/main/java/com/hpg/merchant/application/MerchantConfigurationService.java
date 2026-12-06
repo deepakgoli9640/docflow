@@ -68,6 +68,8 @@ public class MerchantConfigurationService {
                 "enabledMethods", settings.enabledMethods().stream().map(Enum::name).sorted().toList(),
                 "maxAmountPerTransaction", settings.maxAmountPerTransaction().amount().toPlainString(),
                 "dailyLimit", settings.dailyLimit().amount().toPlainString(),
+                "refundApprovalThreshold", settings.refundApprovalThreshold() == null ? "none"
+                        : settings.refundApprovalThreshold().amount().toPlainString(),
                 "webhookConfigured", settings.webhookUrl() != null));
         snapshots.publish(merchant);
         return configuration;
@@ -104,14 +106,16 @@ public class MerchantConfigurationService {
                 new Money(d.minAmount(), currency),
                 new Money(d.maxAmountPerTransaction(), currency),
                 new Money(d.dailyLimit(), currency),
+                null,
                 d.paymentTtlMinutes(), d.maxAttempts(), d.refundWindowDays(), null,
                 d.notifyPatientEmail(), d.notifyPatientSms());
     }
 
     void validate(PaymentSettings s) {
         String currency = properties.currency();
-        for (Money m : new Money[] {s.minAmount(), s.maxAmountPerTransaction(), s.dailyLimit()}) {
-            if (!m.currency().equals(currency)) {
+        for (Money m : new Money[] {s.minAmount(), s.maxAmountPerTransaction(), s.dailyLimit(),
+                s.refundApprovalThreshold()}) {
+            if (m != null && !m.currency().equals(currency)) {
                 throw new BusinessException(MerchantErrorCode.UNSUPPORTED_CURRENCY,
                         "Only " + currency + " is supported.", Map.of("supportedCurrencies", java.util.List.of(currency)));
             }
@@ -127,6 +131,12 @@ public class MerchantConfigurationService {
                 || s.maxAmountPerTransaction().isGreaterThan(s.dailyLimit())) {
             throw new BusinessException(MerchantErrorCode.INVALID_LIMITS,
                     "Limits must satisfy minAmount <= maxAmountPerTransaction <= dailyLimit.");
+        }
+        Money threshold = s.refundApprovalThreshold();
+        if (threshold != null && (threshold.amount().signum() <= 0 || threshold.isGreaterThan(s.maxAmountPerTransaction()))) {
+            // A refund never exceeds its payment, so a threshold above maxAmountPerTransaction would never apply.
+            throw new BusinessException(MerchantErrorCode.INVALID_LIMITS,
+                    "refundApprovalThreshold must be greater than 0 and at most maxAmountPerTransaction.");
         }
         requireRange("paymentTtlMinutes", s.paymentTtlMinutes(), limits.minPaymentTtlMinutes(), limits.maxPaymentTtlMinutes());
         requireRange("maxAttempts", s.maxAttempts(), 1, limits.maxAttempts());
