@@ -69,7 +69,7 @@ In the terminal instead: `docker compose -f deploy/docker-compose.yml exec postg
 | Service logs | `docker compose -f deploy/docker-compose.yml logs -f payment-service` |
 | Fresh database | `docker compose -f deploy/docker-compose.yml --profile '*' down -v && rm -rf .devcontainer/.state && bash .devcontainer/start.sh` |
 | Tests | `./mvnw verify` (uses Docker; takes a while on 4 cores) |
-| A paid payment to try refunds on | `./scripts/make-refundable-payment.sh` (prints `PAYMENT_ID=…`; amount optional, e.g. `1500.00`) |
+| Paid payments to try refunds on | `./scripts/make-refundable-payment.sh` (prints `PAYMENT_ID=…`; `--count 10` for ten; amount optional, e.g. `1500.00`) |
 
 ## Claude Code
 
