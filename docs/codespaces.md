@@ -106,7 +106,8 @@ may say *waiting for it*: it waits for the codespace's own start (`start.sh`) to
 ./scripts/make-refundable-payment.sh
 ```
 
-**4. Open the dashboard and Jaeger.** These print your codespace's addresses (Ctrl+click to open):
+**4. Open the dashboard and Jaeger.** `OBS=1 ./scripts/record-click.sh up` prints both links at the end (Ctrl+click
+to open), and warns if Jaeger is not answering. To print them again:
 
 ```bash
 echo "Dashboard: https://${CODESPACE_NAME}-8090.${GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN}"
