@@ -171,7 +171,7 @@ troubleshooting: [docs/cloud-run.md](docs/cloud-run.md).
 ./mvnw -DskipTests package
 docker compose -f deploy/docker-compose.yml --profile infra --profile core \
   --profile refund --profile transactions --profile notify --profile recon --profile dashboard up -d --build
-#     add `--profile obs` (and HPG_TRACE_EXPORT=true) for Prometheus, Grafana and Jaeger (~170 MB more)
+#     add `--profile obs` (and HPG_TRACE_EXPORT=true) for Prometheus, Grafana, the OpenTelemetry Collector and Jaeger (~250 MB more)
 #     add `--profile auth` for single sign-on (Keycloak); seed-demo-data.sh then also creates SSO users
 ./scripts/seed-demo-data.sh       # optional: demo data + sign-in details for the dashboard
 
@@ -208,7 +208,7 @@ docker compose -f deploy/docker-compose.yml --profile '*' down
 | http://localhost:8090/auth/admin | Keycloak admin console (`auth` profile; user `admin`, password `KC_BOOTSTRAP_ADMIN_PASSWORD` in deploy/env/.env) |
 | http://localhost:3000 | Grafana (`obs` profile): payments, provider, event pipeline, recon & ledger dashboards |
 | http://localhost:9090 | Prometheus (`obs` profile): targets and alert rules |
-| http://localhost:16686 | Jaeger (`obs` profile, `HPG_TRACE_EXPORT=true`): traces across gateway, services and Kafka |
+| http://localhost:16686 | Jaeger (`obs` profile, `HPG_TRACE_EXPORT=true`): traces across gateway, services, SQL and Kafka, via the OpenTelemetry Collector |
 | http://localhost:8080/checkout/{token} | Hosted checkout page (the `checkoutUrl` of a payment) |
 
 Run a single module's tests: `./mvnw -pl services/merchant-service -am verify`.

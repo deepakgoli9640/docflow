@@ -18,3 +18,8 @@ scrape_configs:
           - notification-service:8085
           - reconciliation-service:8086
           - api-gateway:9080
+
+  # The OpenTelemetry Collector's own metrics (accepted / refused / exported spans, queue size); obs profile.
+  - job_name: otel-collector
+    static_configs:
+      - targets: [otel-collector:8888]

@@ -6,7 +6,7 @@
 |---|---|---|
 | Logs | Spring Boot structured logging (JSON, ECS format) to stdout | `docker compose logs` locally; optional Loki + Grafana (`logging` profile) |
 | Metrics | Micrometer → Actuator `/actuator/prometheus` | Prometheus → Grafana |
-| Traces | Micrometer Tracing with the OpenTelemetry bridge, OTLP export | Jaeger (all-in-one) |
+| Traces | Micrometer Tracing with the OpenTelemetry bridge, OTLP export | OpenTelemetry Collector → Jaeger (all-in-one) |
 
 Every log line carries `traceId`, `spanId`, `correlationId`, `merchantId` (when known) via MDC.
 Trace context crosses Kafka in the W3C `traceparent` header (Spring Kafka observation enabled), so a
@@ -17,7 +17,35 @@ notification delivery.
 correlation ID is a business handle the hospital can send and quote to support, and it survives
 into events, webhooks and asynchronous retries hours later.
 
-## 2. Metrics
+## 2. Traces (OpenTelemetry)
+
+```
+services ──OTLP/HTTP :4318──► OpenTelemetry Collector ──OTLP/gRPC :4317──► Jaeger (UI :16686)
+         (HPG_TRACE_EXPORT=true)   memory_limiter, batch           (swap the exporter for Tempo or a vendor)
+```
+
+- **Instrumentation:** Micrometer Observation with the OpenTelemetry bridge (`platform/observability`): HTTP
+  server and client, Spring Security, Kafka listeners, `@Scheduled` jobs, and every database
+  connection and SQL statement through datasource-micrometer (`platform/persistence`). SQL spans carry the
+  statement with `?` placeholders, **never parameter values**, so patient data stays out of traces.
+- **Export:** off by default (memory); `HPG_TRACE_EXPORT=true` sends spans to `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`
+  (Compose: `http://otel-collector:4318/v1/traces`; Helm: `tracing.endpoint`). Sampling: parent-based ratio
+  `HPG_TRACE_SAMPLING` (1.0 locally, 0.1 in Helm), so a trace is kept or dropped as a whole.
+- **Collector** (`deploy/otel-collector/config.yaml`): one place to batch, limit memory and choose the backend;
+  services never know where traces end up. Its own metrics (`otelcol_*`) are scraped by Prometheus.
+- **Resource attributes** on every span: `service.name` (from `spring.application.name`),
+  `service.namespace=hpg`, `service.version` (the service jar's version), `deployment.environment.name`
+  (`HPG_ENVIRONMENT`, default `local`; Helm `tracing.environment`).
+- **Noise filters** (`TracingNoiseFilters`): no traces for `/actuator/**` (health checks, Prometheus scrapes);
+  database spans only inside an existing trace, so the outbox relay's polling (every 500 ms in every service)
+  does not create a trace per poll; nothing under an observation that was filtered out. Known limitation: in
+  the first ~10 seconds after a service starts, its relay polls still appear as single-query traces (about
+  40 per service); after that only real work is traced.
+- **Try it:** start with `HPG_TRACE_EXPORT=true … --profile obs`, make a payment, open Jaeger (port 16686), pick
+  `payment-service` → Find Traces. A payment's trace shows the gateway, security, every SQL statement and the
+  Kafka hop to the consumers.
+
+## 3. Metrics
 
 ### Business
 
@@ -50,7 +78,7 @@ down Prometheus. Per-merchant analysis comes from the ledger reports and logs.
 | DLT volume | `kafka_dlt_records_total{topic}` |
 | JVM / Hikari pool | default Micrometer binders |
 
-## 3. Dashboards (provisioned as code in `deploy/grafana/`)
+## 4. Dashboards (provisioned as code in `deploy/grafana/`)
 
 1. **Payments overview** — creation rate, capture success rate, failure reasons, p95 latency,
    payments stuck by status.
@@ -58,7 +86,7 @@ down Prometheus. Per-merchant analysis comes from the ledger reports and logs.
 3. **Event pipeline** — outbox backlog per service, consumer lag per group, DLT counts.
 4. **Reconciliation & ledger** — open discrepancies by status, last successful run, integrity.
 
-## 4. Alerts (Prometheus rules)
+## 5. Alerts (Prometheus rules)
 
 | Alert | Condition |
 |---|---|
@@ -74,7 +102,7 @@ down Prometheus. Per-merchant analysis comes from the ledger reports and logs.
 
 Alertmanager routing is out of scope locally; alerts are visible in Prometheus/Grafana.
 
-## 5. Health checks
+## 6. Health checks
 
 - `/actuator/health/liveness` — the process is alive (no dependency checks, so a DB outage does not
   cause restart loops).
