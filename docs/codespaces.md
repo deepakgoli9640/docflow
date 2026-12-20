@@ -70,6 +70,7 @@ In the terminal instead: `docker compose -f deploy/docker-compose.yml exec postg
 | Fresh database | `docker compose -f deploy/docker-compose.yml --profile '*' down -v && rm -rf .devcontainer/.state && bash .devcontainer/start.sh` |
 | Tests | `./mvnw verify` (uses Docker; takes a while on 4 cores) |
 | Paid payments to try refunds on | `./scripts/make-refundable-payment.sh` (prints `PAYMENT_ID=…`; `--count 10` for ten; amount optional, e.g. `1500.00`) |
+| See every service, method and line a click runs | `./scripts/record-click.sh up`, then `start` / click / `stop` ([inspect-a-click.md](inspect-a-click.md)) |
 
 ## Claude Code
 
