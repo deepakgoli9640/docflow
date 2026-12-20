@@ -43,8 +43,38 @@ fetch_jars() {
 # Dumps (and resets) one service's recording; returns 1 when its agent is not reachable.
 dump() { cli dump --address 127.0.0.1 --port "$2" --destfile "$3" --reset --quiet >/dev/null 2>&1; }
 
+# Another start of HPG still running? The codespace starts HPG by itself (.devcontainer/start.sh) each time it
+# opens. Two `docker compose up` at once replace each other's containers: services then stop with exit code 143
+# and `up` fails. So wait for it (at most 10 minutes; WAIT_FOR_OTHER_START=0 skips this).
+other_start() {
+  pgrep -f '\.devcontainer/start\.sh' >/dev/null 2>&1 ||
+    pgrep -f 'docker[ -]compose .*deploy/docker-compose\.yml.* (up|down|stop|restart)( |$)' >/dev/null 2>&1
+}
+
+wait_for_other_start() {
+  [[ "${WAIT_FOR_OTHER_START:-1}" == 0 ]] && return
+  command -v pgrep >/dev/null || return 0
+  other_start || return 0
+  echo "==> HPG is still being started by something else (the codespace start script?); waiting for it"
+  local waited=0
+  while other_start; do
+    (( waited >= 600 )) && fail "still busy after 10 minutes; check with: ps aux | grep '[d]ocker compose'"
+    sleep 5; waited=$((waited + 5))
+    (( waited % 60 == 0 )) && echo "   ... still waiting (${waited}s)"
+  done
+  echo "   done; continuing"
+}
+
+compose_failed() {
+  echo >&2
+  echo "error: some services did not start. See why with: docker logs hpg-<service>-1 --tail 50" >&2
+  echo "       Exit code 143 means another start replaced it: wait a minute and run this again." >&2
+  exit 1
+}
+
 cmd_up() {
   fetch_jars
+  wait_for_other_start
   # The add-on replaces the images' JAVA_TOOL_OPTIONS, so it must repeat them (memory, UTC timezone).
   local image_opts
   image_opts=$(sed -n 's/^ENV JAVA_TOOL_OPTIONS="\(.*\)"$/\1/p' services/payment-service/Dockerfile)
@@ -56,7 +86,7 @@ cmd_up() {
   if [[ "${OBS:-0}" == 1 ]]; then export HPG_TRACE_EXPORT=true; extra=(--profile obs); fi
   [[ -d services/payment-service/target/classes ]] || { echo "==> Building the services"; ./mvnw -B -q -DskipTests package; }
   echo "==> Starting HPG with recording and debug ports (1-3 minutes)"
-  "${COMPOSE[@]}" "${PROFILES[@]}" "${extra[@]}" up -d --wait
+  "${COMPOSE[@]}" "${PROFILES[@]}" "${extra[@]}" up -d --wait || compose_failed
   cmd_status
   echo
   echo "Next: ./scripts/record-click.sh start, click the button, ./scripts/record-click.sh stop"
@@ -123,10 +153,11 @@ cmd_stop() {
 }
 
 cmd_down() {
+  wait_for_other_start
   echo "==> Restarting HPG without recording and debug ports"
   docker compose -f deploy/docker-compose.yml "${PROFILES[@]}" up -d --wait --force-recreate \
     api-gateway merchant-service payment-service refund-service transaction-service notification-service \
-    reconciliation-service
+    reconciliation-service || compose_failed
 }
 
 case "${1:-}" in

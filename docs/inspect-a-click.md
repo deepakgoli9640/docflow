@@ -23,6 +23,10 @@ It restarts the services with `deploy/docker-compose.inspect.yml`, which gives e
 - a **trace span for every call to a public method of an HPG bean** (`hpg.tracing.method-spans.enabled`), so
   Jaeger shows the method calls, not just the HTTP and SQL steps (section 2).
 
+If HPG is still being started by something else (in a codespace, `.devcontainer/start.sh` runs each time it
+opens), `up` and `down` wait for it first: two starts at once replace each other's containers, and services then
+stop with exit code 143.
+
 No code or image changes. The first run downloads the JaCoCo tools into `deploy/inspect/` (git-ignored).
 `./scripts/record-click.sh status` shows which services are recording.
 
