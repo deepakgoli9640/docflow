@@ -14,6 +14,11 @@ public final class CorrelationId {
 
     public static final String HEADER = "X-Correlation-Id";
     public static final String MDC_KEY = "correlationId";
+    /**
+     * Span tag carrying the correlation ID, so a trace can be found by it (Jaeger: Tags {@code correlation.id=...}).
+     * A high-cardinality value: on spans only, never a metric label.
+     */
+    public static final String SPAN_TAG = "correlation.id";
     private static final Pattern VALID = Pattern.compile("[A-Za-z0-9._-]{1,64}");
 
     private CorrelationId() {

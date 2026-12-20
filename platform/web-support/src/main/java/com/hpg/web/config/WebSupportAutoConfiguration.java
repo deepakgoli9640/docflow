@@ -38,6 +38,15 @@ public class WebSupportAutoConfiguration {
         return registration;
     }
 
+    /** After Spring Boot's request observation filter (HIGHEST_PRECEDENCE + 1), which creates the span to tag. */
+    @Bean
+    public FilterRegistrationBean<com.hpg.web.correlation.CorrelationIdSpanTagFilter> correlationIdSpanTagFilter() {
+        FilterRegistrationBean<com.hpg.web.correlation.CorrelationIdSpanTagFilter> registration =
+                new FilterRegistrationBean<>(new com.hpg.web.correlation.CorrelationIdSpanTagFilter());
+        registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 2);
+        return registration;
+    }
+
     /**
      * Load shedding (on by default): {@code hpg.web.max-concurrent-requests} at a time per instance, a short wait,
      * then a fast 503. Size it a few times the database pool: more in flight only queues for connections.

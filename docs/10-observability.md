@@ -41,6 +41,11 @@ services ──OTLP/HTTP :4318──► OpenTelemetry Collector ──OTLP/gRPC 
   does not create a trace per poll; nothing under an observation that was filtered out. Known limitation: in
   the first ~10 seconds after a service starts, its relay polls still appear as single-query traces (about
   40 per service); after that only real work is traced.
+- **Find a request's trace:** every gateway response carries `X-Trace-Id` (also on 401/403); paste it into
+  Jaeger's search box ("Lookup by Trace ID"). Or send your own `X-Correlation-Id` (e.g. `my-test-1`) and search
+  Jaeger with **Tags** `correlation.id=my-test-1`: the gateway's and each service's request span carry it. It is a
+  span tag only, never a metric label. With sampling below 1.0 (Helm: 0.1) an unsampled request has an ID but no
+  stored trace.
 - **Try it:** start with `HPG_TRACE_EXPORT=true … --profile obs`, make a payment, open Jaeger (port 16686), pick
   `payment-service` → Find Traces. A payment's trace shows the gateway, security, every SQL statement and the
   Kafka hop to the consumers.
