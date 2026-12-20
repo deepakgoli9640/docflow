@@ -88,8 +88,38 @@ cmd_up() {
   echo "==> Starting HPG with recording and debug ports (1-3 minutes)"
   "${COMPOSE[@]}" "${PROFILES[@]}" "${extra[@]}" up -d --wait || compose_failed
   cmd_status
+  [[ "${OBS:-0}" == 1 ]] && print_links
   echo
   echo "Next: ./scripts/record-click.sh start, click the button, ./scripts/record-click.sh stop"
+}
+
+# Where to open the dashboard and Jaeger: the codespace's forwarded addresses, or localhost.
+url_for() {
+  if [[ -n "${CODESPACE_NAME:-}" && -n "${GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN:-}" ]]; then
+    echo "https://${CODESPACE_NAME}-$1.${GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN}"
+  else
+    echo "http://localhost:$1"
+  fi
+}
+
+print_links() {
+  echo
+  echo "==> Trace a click: do something in the dashboard, then click \"View trace\" (bottom left)"
+  echo "   Dashboard: $(url_for 8090)"
+  echo "   Jaeger:    $(url_for 16686)"
+  # Jaeger takes a few seconds after "up"; give it up to 30 s before saying it is not answering.
+  local ok=0
+  for _ in $(seq 1 15); do
+    curl -s -o /dev/null --max-time 2 http://localhost:16686/ && { ok=1; break; }
+    sleep 2
+  done
+  if [[ $ok == 0 ]]; then
+    echo "   warning: Jaeger is not answering on port 16686 yet; check: docker compose -f deploy/docker-compose.yml ps jaeger" >&2
+  fi
+  if [[ -n "${CODESPACE_NAME:-}" ]]; then
+    echo "   Jaeger link shows \"HTTP ERROR 404\"? The port is not forwarded: Ports tab > Add Port > 16686"
+    echo "   (codespaces created before Jaeger was added do not forward it by themselves)."
+  fi
 }
 
 cmd_status() {
