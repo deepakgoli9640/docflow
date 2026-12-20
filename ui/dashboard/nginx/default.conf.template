@@ -40,12 +40,13 @@ server {
         add_header X-Content-Type-Options nosniff always;
     }
 
-    # Single sign-on settings for the browser (js/oidc.js). The app hides SSO if the provider is unreachable.
+    # Browser settings: single sign-on (js/oidc.js; hidden if the provider is unreachable) and whether to show
+    # "View trace" links to Jaeger (js/trace.js; TRACE_LINKS, from HPG_TRACE_EXPORT in Compose).
     location = /config.json {
         default_type application/json;
         add_header Cache-Control "no-store" always;
         add_header X-Content-Type-Options nosniff always;
-        return 200 '{"oidc":{"authority":"${OIDC_AUTHORITY}","clientId":"${OIDC_CLIENT_ID}"}}';
+        return 200 '{"oidc":{"authority":"${OIDC_AUTHORITY}","clientId":"${OIDC_CLIENT_ID}"},"traceLinks":"${TRACE_LINKS}"}';
     }
 
     # The identity provider (Keycloak) under the same origin, so login, token and logout need no CORS and the

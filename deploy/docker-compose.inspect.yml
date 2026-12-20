@@ -4,7 +4,9 @@
 # Every service gets two extra things, without any code or image change (Java reads JAVA_TOOL_OPTIONS):
 #   - the JaCoCo agent, recording which lines of com.hpg.* code run; record-click.sh resets and collects it
 #     through a local port (6080-6086);
-#   - a Java debug port (5080-5086) for VS Code's "Attach to <service>" configurations (.vscode/launch.json).
+#   - a Java debug port (5080-5086) for VS Code's "Attach to <service>" configurations (.vscode/launch.json);
+#   - one trace span per HPG method call (hpg.tracing.method-spans.enabled), so with OBS=1 Jaeger shows the click
+#     as a call tree: RefundController.create > RefundService.create > IdempotencyStore.reserve > its SQL ...
 # Both are published on 127.0.0.1 only. The debug port binds 0.0.0.0 inside the container: "*" would try IPv6,
 # which Docker containers often lack (the JVM then refuses to start). For local use; never in production.
 x-inspect: &inspect
@@ -17,6 +19,9 @@ x-inspect: &inspect
       -XX:+UseSerialGC -XX:MaxRAMPercentage=60 -Xss512k -XX:TieredStopAtLevel=1 -Duser.timezone=UTC
       -javaagent:/opt/inspect/jacocoagent.jar=output=tcpserver,address=*,port=6300,includes=com.hpg.*
       -agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=0.0.0.0:5005
+    # hpg.tracing.method-spans.enabled (Spring's env-variable form drops the dash). The gateway is reactive and
+    # ignores it.
+    HPG_TRACING_METHODSPANS_ENABLED: "true"
 
 services:
   api-gateway:

@@ -1,1 +1,2 @@
 com.hpg.observability.config.TracingNoiseFilters
+com.hpg.observability.methods.MethodSpans
