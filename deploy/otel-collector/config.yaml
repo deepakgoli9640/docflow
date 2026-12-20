@@ -1,0 +1,42 @@
+# OpenTelemetry Collector (obs profile): every service sends its spans here over OTLP; the collector limits
+# memory, batches, and forwards them to Jaeger. To send traces somewhere else (Grafana Tempo, a vendor),
+# change the exporter here; no service changes. Helm expects the same collector at otel-collector.monitoring.
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  # Refuse data before the container runs out of memory (mem_limit 192m in docker-compose.yml).
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 150
+    spike_limit_mib: 40
+  # Fewer, larger exports to the backend.
+  batch:
+    send_batch_size: 512
+    timeout: 2s
+
+exporters:
+  otlp/jaeger:
+    endpoint: jaeger:4317
+    tls:
+      insecure: true            # inside the Compose network only
+
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+
+service:
+  extensions: [health_check]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlp/jaeger]
+  telemetry:
+    metrics:
+      address: 0.0.0.0:8888     # the collector's own health metrics, scraped by Prometheus
