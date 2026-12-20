@@ -324,6 +324,7 @@ services:
     restart: unless-stopped
     environment:
       GATEWAY_URL: http://api-gateway:8080
+      TRACE_LINKS: ${HPG_TRACE_EXPORT:-false}   # "View trace" links to Jaeger after each action (js/trace.js)
     ports:
       - "127.0.0.1:8090:8090"   # hospital and operations dashboard
     depends_on:

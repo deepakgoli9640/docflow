@@ -38,6 +38,15 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-autoconfigure</artifactId>
         </dependency>
+        <!-- Method spans in inspect mode (MethodSpans): plain Spring AOP proxies, no AspectJ weaver. -->
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-aop</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-core</artifactId>
+        </dependency>
         <!-- For the actuator filters; every web service has these already, so optional here. -->
         <dependency>
             <groupId>org.springframework</groupId>
