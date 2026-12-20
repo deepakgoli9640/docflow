@@ -1,0 +1,139 @@
+#!/usr/bin/env bash
+# Records exactly which lines of HPG code one click (or one API call) runs, in every service.
+# Guide: docs/inspect-a-click.md
+#
+#   ./scripts/record-click.sh up       start HPG with recording + debug ports (deploy/docker-compose.inspect.yml)
+#   ./scripts/record-click.sh start    forget everything recorded so far... now click the button
+#   ./scripts/record-click.sh stop     collect what ran since "start" and write the report
+#   ./scripts/record-click.sh status   which services are recording
+#   ./scripts/record-click.sh down     back to normal HPG (no agent, no debug ports)
+#
+# The report: target/click-report/summary.txt (every file, method and line that ran, per service) and
+# target/click-report/<service>/index.html (the source code with every line that ran in green).
+# Needs Java 21 and Docker (both in the codespace / dev container). Runs `up` with HPG_TRACE_EXPORT and the
+# obs profile when OBS=1, so Jaeger shows the same click.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+COMPOSE=(docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.inspect.yml)
+PROFILES=(--profile infra --profile core --profile refund --profile transactions --profile notify --profile recon --profile dashboard)
+LIB=deploy/inspect/lib
+OUT=target/click-report
+JACOCO_VERSION=$(sed -n 's:.*<jacoco.version>\(.*\)</jacoco.version>.*:\1:p' pom.xml | head -1)
+# service = recording port on this machine (6080-6086); the debug port is the same minus 1000 (5080-5086)
+SERVICES=(api-gateway=6080 merchant-service=6081 payment-service=6082 refund-service=6083
+          transaction-service=6084 notification-service=6085 reconciliation-service=6086)
+
+fail() { echo "error: $*" >&2; exit 1; }
+cli() { java -jar "$LIB/jacococli.jar" "$@"; }
+
+fetch_jars() {
+  [[ -f "$LIB/jacocoagent.jar" && -f "$LIB/jacococli.jar" ]] && return
+  command -v java >/dev/null || fail "Java is needed (it is in the codespace and the dev container)."
+  echo "==> Downloading the JaCoCo agent and command line tool ($JACOCO_VERSION, once)"
+  mkdir -p "$LIB"
+  local tmp; tmp=$(mktemp -d)
+  ./mvnw -B -q -ntp dependency:copy -Dartifact="org.jacoco:org.jacoco.agent:$JACOCO_VERSION:jar:runtime" -DoutputDirectory="$tmp"
+  ./mvnw -B -q -ntp dependency:copy -Dartifact="org.jacoco:org.jacoco.cli:$JACOCO_VERSION:jar:nodeps" -DoutputDirectory="$tmp"
+  mv "$tmp"/org.jacoco.agent-*-runtime.jar "$LIB/jacocoagent.jar"
+  mv "$tmp"/org.jacoco.cli-*-nodeps.jar "$LIB/jacococli.jar"
+  rm -rf "$tmp"
+}
+
+# Dumps (and resets) one service's recording; returns 1 when its agent is not reachable.
+dump() { cli dump --address 127.0.0.1 --port "$2" --destfile "$3" --reset --quiet >/dev/null 2>&1; }
+
+cmd_up() {
+  fetch_jars
+  # The add-on replaces the images' JAVA_TOOL_OPTIONS, so it must repeat them (memory, UTC timezone).
+  local image_opts
+  image_opts=$(sed -n 's/^ENV JAVA_TOOL_OPTIONS="\(.*\)"$/\1/p' services/payment-service/Dockerfile)
+  if [[ -n "$image_opts" ]] && ! grep -qF -- "$image_opts" deploy/docker-compose.inspect.yml; then
+    echo "warning: deploy/docker-compose.inspect.yml no longer repeats the images' JAVA_TOOL_OPTIONS:" >&2
+    echo "         $image_opts" >&2
+  fi
+  local extra=()
+  if [[ "${OBS:-0}" == 1 ]]; then export HPG_TRACE_EXPORT=true; extra=(--profile obs); fi
+  [[ -d services/payment-service/target/classes ]] || { echo "==> Building the services"; ./mvnw -B -q -DskipTests package; }
+  echo "==> Starting HPG with recording and debug ports (1-3 minutes)"
+  "${COMPOSE[@]}" "${PROFILES[@]}" "${extra[@]}" up -d --wait
+  cmd_status
+  echo
+  echo "Next: ./scripts/record-click.sh start, click the button, ./scripts/record-click.sh stop"
+}
+
+cmd_status() {
+  fetch_jars
+  local tmp; tmp=$(mktemp)
+  for entry in "${SERVICES[@]}"; do
+    local name=${entry%=*} port=${entry#*=}
+    # A dump without --reset only reads; it does not disturb a recording in progress.
+    if cli dump --address 127.0.0.1 --port "$port" --destfile "$tmp" --quiet >/dev/null 2>&1; then
+      printf '   %-24s recording   (debug port %s)\n' "$name" "$((port - 1000))"
+    else
+      printf '   %-24s not recording\n' "$name"
+    fi
+  done
+  rm -f "$tmp"
+}
+
+cmd_start() {
+  fetch_jars
+  local ok=0 tmp; tmp=$(mktemp)
+  for entry in "${SERVICES[@]}"; do
+    dump "${entry%=*}" "${entry#*=}" "$tmp" && ok=$((ok + 1))
+  done
+  rm -f "$tmp"
+  [[ $ok -gt 0 ]] || fail "no service is recording. Start HPG with: ./scripts/record-click.sh up"
+  mkdir -p "$OUT"; date +%s > "$OUT/.started"
+  echo "Recording in $ok services. Click the button now (keep it short: background jobs are recorded too),"
+  echo "then run: ./scripts/record-click.sh stop"
+}
+
+cmd_stop() {
+  fetch_jars
+  [[ -f "$OUT/.started" ]] || fail "run ./scripts/record-click.sh start first."
+  local seconds=$(( $(date +%s) - $(cat "$OUT/.started") ))
+  sleep 2   # let Kafka consumers in other services finish reacting to the click
+  rm -rf "$OUT"/*/ "$OUT/summary.txt"; mkdir -p "$OUT/exec"
+  local args=() platform_classes=() platform_sources=()
+  for m in platform/*/; do
+    [[ -d "$m/target/classes" ]] && platform_classes+=(--classfiles "$m/target/classes")
+    [[ -d "$m/src/main/java" ]] && platform_sources+=(--sourcefiles "$m/src/main/java")
+  done
+  for entry in "${SERVICES[@]}"; do
+    local name=${entry%=*} port=${entry#*=} exec="$OUT/exec/${entry%=*}.exec"
+    dump "$name" "$port" "$exec" || { echo "   $name: not recording, skipped"; continue; }
+    [[ -d "services/$name/target/classes" ]] || { echo "   $name: no compiled classes (run ./mvnw package), skipped"; continue; }
+    mkdir -p "$OUT/$name"
+    cli report "$exec" --classfiles "services/$name/target/classes" "${platform_classes[@]}" \
+        --sourcefiles "services/$name/src/main/java" "${platform_sources[@]}" \
+        --html "$OUT/$name" --xml "$OUT/$name/report.xml" --name "$name: one click" --quiet >/dev/null
+    args+=("$name=$OUT/$name/report.xml")
+  done
+  [[ ${#args[@]} -gt 0 ]] || fail "no service is recording. Start HPG with: ./scripts/record-click.sh up"
+  {
+    echo "What ran in HPG during ${seconds}s of recording ($(date '+%Y-%m-%d %H:%M:%S'))."
+    echo "Line numbers are in each service's source files. Open $OUT/<service>/index.html to see the code."
+    java scripts/lib/ClickSummary.java "${args[@]}"
+  } | tee "$OUT/summary.txt"
+  rm -f "$OUT/.started"
+  echo
+  echo "Saved: $OUT/summary.txt and $OUT/<service>/index.html (green lines ran, red did not)."
+}
+
+cmd_down() {
+  echo "==> Restarting HPG without recording and debug ports"
+  docker compose -f deploy/docker-compose.yml "${PROFILES[@]}" up -d --wait --force-recreate \
+    api-gateway merchant-service payment-service refund-service transaction-service notification-service \
+    reconciliation-service
+}
+
+case "${1:-}" in
+  up) cmd_up ;;
+  start) cmd_start ;;
+  stop) cmd_stop ;;
+  status) cmd_status ;;
+  down) cmd_down ;;
+  *) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac

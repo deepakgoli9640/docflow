@@ -105,6 +105,7 @@ shows and paste it into the terminal or panel. The sign-in is kept across rebuil
 | Status | `docker compose -f deploy/docker-compose.yml ps` |
 | Logs of one service | `docker compose -f deploy/docker-compose.yml logs -f payment-service` |
 | Paid payments to try refunds on | `./scripts/make-refundable-payment.sh` (prints `PAYMENT_ID=…`; `--count 10` for ten; amount optional, e.g. `1500.00`) |
+| See every service, method and line a click runs | `./scripts/record-click.sh up`, then `start` / click / `stop` ([inspect-a-click.md](inspect-a-click.md)) |
 | Restart HPG | `bash .devcontainer/start.sh` |
 | After `git pull` (new code) | `bash .devcontainer/start.sh --rebuild` |
 | Stop everything (data kept) | `docker compose -f deploy/docker-compose.yml --profile '*' stop && docker stop hook-receiver` |
