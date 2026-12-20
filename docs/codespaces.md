@@ -24,6 +24,7 @@ The **Ports** tab lists everything. Click the globe icon to open one in your bro
 | 8080 | API gateway |
 | 8025 | Mailpit: the emails patients receive |
 | 3000 | Grafana (only if you start the `obs` profile) |
+| 16686 | Jaeger: traces of each request (only with `OBS=1`, see [Trace a click](#trace-a-click-every-step-it-runs)) |
 
 Demo sign-in details (hospital API key, operations secret): `cat .devcontainer/.state/seed-output.txt`
 
@@ -71,6 +72,82 @@ In the terminal instead: `docker compose -f deploy/docker-compose.yml exec postg
 | Tests | `./mvnw verify` (uses Docker; takes a while on 4 cores) |
 | Paid payments to try refunds on | `./scripts/make-refundable-payment.sh` (prints `PAYMENT_ID=…`; `--count 10` for ten; amount optional, e.g. `1500.00`) |
 | See every service, method and line a click runs | `./scripts/record-click.sh up`, then `start` / click / `stop` ([inspect-a-click.md](inspect-a-click.md)) |
+| See every step of a click in Jaeger | `OBS=1 ./scripts/record-click.sh up`, then **View trace ↗** in the dashboard ([below](#trace-a-click-every-step-it-runs)) |
+
+## Trace a click (every step it runs)
+
+Click something in the dashboard and see every step it ran in Jaeger: each service, each method, each SQL
+statement and each Kafka message, with timings. Run the commands in the terminal (**Ctrl+`**).
+
+**1. Update and rebuild** (only after `git pull` brought new code):
+
+```bash
+cd /workspaces/docflow
+git pull
+./mvnw -B -q clean package -DskipTests
+docker compose -f deploy/docker-compose.yml --profile infra --profile core --profile refund --profile transactions \
+  --profile notify --profile recon --profile dashboard --profile obs build
+```
+
+Keep `clean`: without it a service jar can keep an old copy of the platform modules.
+
+**2. Start HPG with tracing on:**
+
+```bash
+OBS=1 ./scripts/record-click.sh up
+```
+
+`OBS=1` matters: without it there is no Jaeger and no **View trace** link. If the codespace has just opened, it
+may say *waiting for it*: it waits for the codespace's own start (`start.sh`) to finish first.
+
+**3. Make a payment you can refund** (copy the `PAYMENT_ID=…` it prints):
+
+```bash
+./scripts/make-refundable-payment.sh
+```
+
+**4. Open the dashboard and Jaeger.** These print your codespace's addresses (Ctrl+click to open):
+
+```bash
+echo "Dashboard: https://${CODESPACE_NAME}-8090.${GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN}"
+echo "Jaeger:    https://${CODESPACE_NAME}-16686.${GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN}"
+```
+
+Or use the **Ports** tab: the globe icon on **8090** and on **16686**. If **16686** is not listed (codespaces
+created before tracing was added), click **Add Port** and type `16686`.
+
+**5. Do the click.** Sign in to the dashboard with the hospital key (`cat .devcontainer/.state/seed-output.txt`),
+then **Refunds → New refund**: paste the payment ID, amount `200.00`, a reason, submit.
+
+**6. See every step.** A bar appears bottom left: `Last action  POST /api/v1/refunds  201  View trace ↗`. Click
+**View trace ↗**: your codespace's Jaeger (`…-16686.app.github.dev`) opens in a new tab with the whole tree:
+
+```
+api-gateway → refund-service  POST /api/v1/refunds
+  RefundController.create
+    RefundService.create
+      IdempotencyService.findReplay → IdempotencyStore.find → SQL
+      RefundablePaymentStore.find / reserve → SQL
+      RefundTransitions.created → SQL
+        notification-service, transaction-service: Kafka consumers …
+      RefundProcessor.submit → RefundTransitions.apply → … reconciliation-service
+```
+
+- *Trace not found*: wait about 5 seconds and reload (spans are sent in batches).
+- GitHub asks you to sign in or continue: accept; the ports are private to you.
+- Names cut short: drag the divider next to **Service & Operation** to the right.
+- Click any step for details: class and method, SQL (with `?`, never values), errors in red.
+
+Any action works (payments, captures, settings…), not only refunds; page loads (GETs) do not show the bar. To
+trace more, repeat steps 3, 5 and 6.
+
+**7. Finish** (back to normal services, no tracing):
+
+```bash
+./scripts/record-click.sh down
+```
+
+More (which lines ran, stepping in the debugger, what does not appear as a step): [inspect-a-click.md](inspect-a-click.md).
 
 ## Claude Code
 
