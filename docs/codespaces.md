@@ -14,6 +14,10 @@ To run the same setup on your own computer with VS Code Dev Containers, see [dev
 
 Every later start only runs `start.sh` (1–3 minutes): the build is kept.
 
+Tracing is on from the start: `start.sh` also starts Jaeger, Grafana, Prometheus and the OpenTelemetry Collector
+(about 1 GB more), and the dashboard shows **View trace ↗** after each action. To leave them out:
+`HPG_OBS=0 bash .devcontainer/start.sh`.
+
 ## Open it
 
 The **Ports** tab lists everything. Click the globe icon to open one in your browser:
@@ -23,8 +27,8 @@ The **Ports** tab lists everything. Click the globe icon to open one in your bro
 | 8090 | Dashboard |
 | 8080 | API gateway |
 | 8025 | Mailpit: the emails patients receive |
-| 3000 | Grafana (only if you start the `obs` profile) |
-| 16686 | Jaeger: traces of each request (only with `OBS=1`, see [Trace a click](#trace-a-click-every-step-it-runs)) |
+| 3000 | Grafana |
+| 16686 | Jaeger: every step of each request ([Trace a click](#trace-a-click-every-step-it-runs)) |
 
 Demo sign-in details (hospital API key, operations secret): `cat .devcontainer/.state/seed-output.txt`
 
@@ -72,7 +76,7 @@ In the terminal instead: `docker compose -f deploy/docker-compose.yml exec postg
 | Tests | `./mvnw verify` (uses Docker; takes a while on 4 cores) |
 | Paid payments to try refunds on | `./scripts/make-refundable-payment.sh` (prints `PAYMENT_ID=…`; `--count 10` for ten; amount optional, e.g. `1500.00`) |
 | See every service, method and line a click runs | `./scripts/record-click.sh up`, then `start` / click / `stop` ([inspect-a-click.md](inspect-a-click.md)) |
-| See every step of a click in Jaeger | `OBS=1 ./scripts/record-click.sh up`, then **View trace ↗** in the dashboard ([below](#trace-a-click-every-step-it-runs)) |
+| See every step of a click in Jaeger | Click **View trace ↗** in the dashboard after an action; for each Java method too: `./scripts/record-click.sh up` ([below](#trace-a-click-every-step-it-runs)) |
 
 ## Trace a click (every step it runs)
 
@@ -84,21 +88,18 @@ statement and each Kafka message, with timings. Run the commands in the terminal
 ```bash
 cd /workspaces/docflow
 git pull
-./mvnw -B -q clean package -DskipTests
-docker compose -f deploy/docker-compose.yml --profile infra --profile core --profile refund --profile transactions \
-  --profile notify --profile recon --profile dashboard --profile obs build
+bash .devcontainer/start.sh --rebuild
 ```
 
-Keep `clean`: without it a service jar can keep an old copy of the platform modules.
-
-**2. Start HPG with tracing on:**
+**2. Turn on method steps.** The codespace already runs Jaeger, so every action is traced (HTTP, SQL, Kafka).
+To also see each Java method (`RefundController.create` → `RefundService.create` → …), start inspect mode:
 
 ```bash
-OBS=1 ./scripts/record-click.sh up
+./scripts/record-click.sh up
 ```
 
-`OBS=1` matters: without it there is no Jaeger and no **View trace** link. If the codespace has just opened, it
-may say *waiting for it*: it waits for the codespace's own start (`start.sh`) to finish first.
+It keeps tracing on because Jaeger is running (`OBS=1` forces it). If the codespace has just opened, it may say
+*waiting for it*: it waits for the codespace's own start (`start.sh`) to finish first.
 
 **3. Make a payment you can refund** (copy the `PAYMENT_ID=…` it prints):
 
@@ -106,7 +107,7 @@ may say *waiting for it*: it waits for the codespace's own start (`start.sh`) to
 ./scripts/make-refundable-payment.sh
 ```
 
-**4. Open the dashboard and Jaeger.** `OBS=1 ./scripts/record-click.sh up` prints both links at the end (Ctrl+click
+**4. Open the dashboard and Jaeger.** `./scripts/record-click.sh up` prints both links at the end (Ctrl+click
 to open), and warns if Jaeger is not answering. To print them again:
 
 ```bash
@@ -142,7 +143,7 @@ api-gateway → refund-service  POST /api/v1/refunds
 Any action works (payments, captures, settings…), not only refunds; page loads (GETs) do not show the bar. To
 trace more, repeat steps 3, 5 and 6.
 
-**7. Finish** (back to normal services, no tracing):
+**7. Finish** (back to normal services: no method steps; Jaeger and View trace stay on):
 
 ```bash
 ./scripts/record-click.sh down
