@@ -42,30 +42,39 @@ OBS=1 ./scripts/record-click.sh up      # inspect mode + Jaeger
 2. A bar appears bottom left: `Last action  POST /api/v1/refunds  201  View trace ↗`. Click **View trace ↗**.
    It opens that request's trace in Jaeger (port 16686; in a codespace the forwarded `…-16686.app.github.dev`
    address). If Jaeger says *trace not found*, wait a few seconds and reload: spans are sent in batches.
-3. Read the tree from the top. For a refund (one real run, 103 spans, 5 services):
+3. Read the tree from the top. For a refund (one real run, 123 spans, 6 services counting the dashboard):
 
 ```
-api-gateway        http post                                    the gateway receives the click
-  refund-service   http post /api/v1/refunds
-    RefundController.create
-      RefundService.create
-        IdempotencyService.requireValidKey / hash / findReplay
-          IdempotencyStore.find                → query           "did we see this Idempotency-Key?"
-        MerchantReplicaStore.find              → query           the hospital's settings
-        RefundablePaymentStore.find            → query           how much can still be refunded
-        OpenDisputeStore.isDisputed            → query
-        RefundablePaymentStore.reserve         → query           hold the amount
-        RefundTransitions.created              → query × 3       refund row, history, outbox
-          notification-service  refund.events.v1 receive        Kafka, via the outbox relay
-            NotificationEventsConsumer.onRefundEvent → NotificationIntake.onRefundEvent
-          transaction-service   refund.events.v1 receive
-            TransactionEventsConsumer.onRefundEvent → TransactionRecorder.onRefundEvent → TransactionTimeline.record
-        IdempotencyService.record → IdempotencyStore.insert
-        RefundProcessor.submit                                   the provider call
-          RefundTransitions.apply → RefundablePaymentStore.completeReservation
-            transaction-service  … LedgerStore.post
-              reconciliation-service  ledger.events.v1 receive → LedgerEventsConsumer.onLedgerEvent
+dashboard          click "Refund"                               the click, in the browser (js/trace.js)
+  dashboard        POST /api/v1/refunds                         the API call; "called from" hospital.js:272
+    api-gateway        http post                                    the gateway receives the click
+      refund-service   http post /api/v1/refunds
+        RefundController.create
+          RefundService.create
+            IdempotencyService.requireValidKey / hash / findReplay
+              IdempotencyStore.find                → query           "did we see this Idempotency-Key?"
+            MerchantReplicaStore.find              → query           the hospital's settings
+            RefundablePaymentStore.find            → query           how much can still be refunded
+            OpenDisputeStore.isDisputed            → query
+            RefundablePaymentStore.reserve         → query           hold the amount
+            RefundTransitions.created              → query × 3       refund row, history, outbox
+              notification-service  refund.events.v1 receive        Kafka, via the outbox relay
+                NotificationEventsConsumer.onRefundEvent → NotificationIntake.onRefundEvent
+              transaction-service   refund.events.v1 receive
+                TransactionEventsConsumer.onRefundEvent → TransactionRecorder.onRefundEvent → TransactionTimeline.record
+            IdempotencyService.record → IdempotencyStore.insert
+            RefundProcessor.submit                                   the provider call
+              RefundTransitions.apply → RefundablePaymentStore.completeReservation
+                transaction-service  … LedgerStore.post
+                  reconciliation-service  ledger.events.v1 receive → LedgerEventsConsumer.onLedgerEvent
 ```
+
+The first two rows come from the browser: the click (button text, dialog title and page, never form values)
+and each API call it made, with `code.stacktrace` showing which frontend functions made it (e.g.
+`views/hospital.js:272` ← `ui.js:230`). Calls right after it, like the list reloading, appear under the same click.
+The browser sends the trace ID in the `traceparent` header, so the gateway continues its trace, and sends its own
+spans through the dashboard's nginx (`/otlp/v1/traces`, open only while tracing is on) to the OpenTelemetry
+Collector. Each frontend *line* that ran: Chrome DevTools, **Coverage** tab; stepping: **Sources** tab.
 
 Click a span to see its details: method spans carry `code.namespace` (the class) and `code.function`; SQL spans
 carry the statement (with `?`, never values). Errors are marked red, with the exception. Jaeger cuts long names

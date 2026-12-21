@@ -125,14 +125,16 @@ then **Refunds → New refund**: paste the payment ID, amount `200.00`, a reason
 **View trace ↗**: your codespace's Jaeger (`…-16686.app.github.dev`) opens in a new tab with the whole tree:
 
 ```
-api-gateway → refund-service  POST /api/v1/refunds
-  RefundController.create
-    RefundService.create
-      IdempotencyService.findReplay → IdempotencyStore.find → SQL
-      RefundablePaymentStore.find / reserve → SQL
-      RefundTransitions.created → SQL
-        notification-service, transaction-service: Kafka consumers …
-      RefundProcessor.submit → RefundTransitions.apply → … reconciliation-service
+dashboard  click "Refund"                    ← the click in the browser
+  dashboard  POST /api/v1/refunds            ← which frontend code called it (hospital.js:272 ← ui.js:230)
+    api-gateway → refund-service  POST /api/v1/refunds
+      RefundController.create
+        RefundService.create
+          IdempotencyService.findReplay → IdempotencyStore.find → SQL
+          RefundablePaymentStore.find / reserve → SQL
+          RefundTransitions.created → SQL
+            notification-service, transaction-service: Kafka consumers …
+          RefundProcessor.submit → RefundTransitions.apply → … reconciliation-service
 ```
 
 - *Trace not found*: wait about 5 seconds and reload (spans are sent in batches).

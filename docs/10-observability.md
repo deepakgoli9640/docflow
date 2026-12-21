@@ -45,7 +45,9 @@ services ──OTLP/HTTP :4318──► OpenTelemetry Collector ──OTLP/gRPC 
   Jaeger's search box ("Lookup by Trace ID"). Or send your own `X-Correlation-Id` (e.g. `my-test-1`) and search
   Jaeger with **Tags** `correlation.id=my-test-1`: the gateway's and each service's request span carry it. It is a
   span tag only, never a metric label. With sampling below 1.0 (Helm: 0.1) an unsampled request has an ID but no
-  stored trace. With trace export on, the **dashboard** shows a *View trace ↗* link after each action
+  stored trace. With trace export on, the **dashboard** starts the trace itself: the click and each API call are
+  browser spans (`service.name=dashboard`, sent through nginx `/otlp/v1/traces` to the collector; the gateway
+  continues them via `traceparent`), and a *View trace ↗* link appears after each action
   (`ui/dashboard/js/trace.js`; Compose sets `TRACE_LINKS` from `HPG_TRACE_EXPORT`).
 - **Method spans (inspect mode only):** `hpg.tracing.method-spans.enabled=true` (`MethodSpans`, Spring AOP) adds a
   span per public method call of HPG beans, inside existing traces only, with no metrics; on by
