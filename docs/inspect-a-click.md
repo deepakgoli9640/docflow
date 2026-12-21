@@ -11,7 +11,8 @@ Three tools, from the big picture down to single lines. All run in the codespace
 ## 1. Start HPG in inspect mode
 
 ```bash
-./scripts/record-click.sh up            # add OBS=1 to also get Jaeger: OBS=1 ./scripts/record-click.sh up
+./scripts/record-click.sh up            # add OBS=1 to also get Jaeger (automatic when Jaeger already runs,
+                                        # as in the codespace / dev container); OBS=0 turns it off
 ```
 
 It restarts the services with `deploy/docker-compose.inspect.yml`, which gives each one:

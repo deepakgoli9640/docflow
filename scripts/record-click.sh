@@ -11,7 +11,7 @@
 # The report: target/click-report/summary.txt (every file, method and line that ran, per service) and
 # target/click-report/<service>/index.html (the source code with every line that ran in green).
 # Needs Java 21 and Docker (both in the codespace / dev container). Runs `up` with HPG_TRACE_EXPORT and the
-# obs profile when OBS=1, so Jaeger shows the same click.
+# obs profile when OBS=1, or when Jaeger is already running (the codespace starts it), so Jaeger shows the click.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -47,8 +47,9 @@ dump() { cli dump --address 127.0.0.1 --port "$2" --destfile "$3" --reset --quie
 # opens. Two `docker compose up` at once replace each other's containers: services then stop with exit code 143
 # and `up` fails. So wait for it (at most 10 minutes; WAIT_FOR_OTHER_START=0 skips this).
 other_start() {
-  pgrep -f '\.devcontainer/start\.sh' >/dev/null 2>&1 ||
-    pgrep -f 'docker[ -]compose .*deploy/docker-compose\.yml.* (up|down|stop|restart)( |$)' >/dev/null 2>&1
+  # Only a shell running the script itself (not a command line that merely mentions it, like bash -c "...").
+  pgrep -f '^(/\S*/)?(ba)?sh (\S*/)?\.devcontainer/start\.sh( |$)' >/dev/null 2>&1 ||
+    pgrep -f '^(\S*/)?docker(-compose)? (compose )?.*deploy/docker-compose\.yml.* (up|down|stop|restart)( |$)' >/dev/null 2>&1
 }
 
 wait_for_other_start() {
@@ -72,6 +73,14 @@ compose_failed() {
   exit 1
 }
 
+# Tracing on? OBS=1 asks for it; a running Jaeger (started by .devcontainer/start.sh) keeps it on, so that
+# up/down do not restart the services with trace export off behind its back. OBS=0 turns it off.
+tracing_on() {
+  [[ "${OBS:-}" == 1 ]] && return 0
+  [[ "${OBS:-}" == 0 ]] && return 1
+  [[ -n "$(docker compose -f deploy/docker-compose.yml --profile obs ps -q --status running jaeger 2>/dev/null)" ]]
+}
+
 cmd_up() {
   fetch_jars
   wait_for_other_start
@@ -83,12 +92,13 @@ cmd_up() {
     echo "         $image_opts" >&2
   fi
   local extra=()
-  if [[ "${OBS:-0}" == 1 ]]; then export HPG_TRACE_EXPORT=true; extra=(--profile obs); fi
+  local tracing=0
+  if tracing_on; then tracing=1; export HPG_TRACE_EXPORT=true; extra=(--profile obs); fi
   [[ -d services/payment-service/target/classes ]] || { echo "==> Building the services"; ./mvnw -B -q -DskipTests package; }
   echo "==> Starting HPG with recording and debug ports (1-3 minutes)"
   "${COMPOSE[@]}" "${PROFILES[@]}" "${extra[@]}" up -d --wait || compose_failed
   cmd_status
-  [[ "${OBS:-0}" == 1 ]] && print_links
+  [[ $tracing == 1 ]] && print_links
   echo
   echo "Next: ./scripts/record-click.sh start, click the button, ./scripts/record-click.sh stop"
 }
@@ -184,6 +194,7 @@ cmd_stop() {
 
 cmd_down() {
   wait_for_other_start
+  tracing_on && export HPG_TRACE_EXPORT=true
   echo "==> Restarting HPG without recording and debug ports"
   docker compose -f deploy/docker-compose.yml "${PROFILES[@]}" up -d --wait --force-recreate \
     api-gateway merchant-service payment-service refund-service transaction-service notification-service \

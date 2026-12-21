@@ -36,6 +36,8 @@ which makes the Maven build much faster.
 The first time takes **15–25 minutes**: the image is built, then `.devcontainer/post-create.sh` creates
 `deploy/env/.env`, builds the services and their Docker images, and `.devcontainer/start.sh` starts everything
 and loads demo data. The terminal ends with **"HPG is running."** Later opens only run `start.sh` (1–3 minutes).
+`start.sh` also starts tracing (Jaeger on port 16686, Grafana, Prometheus; about 1 GB more): the dashboard shows
+**View trace ↗** after each action. Short of memory? `HPG_OBS=0 bash .devcontainer/start.sh` leaves them out.
 
 ## 3. Check that it runs
 
