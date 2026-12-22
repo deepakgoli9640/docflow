@@ -4,6 +4,5 @@ CREATE TABLE merchant_replica (
     status              VARCHAR(30)  NOT NULL,
     refund_window_days  INT          NOT NULL,
     snapshot_version    BIGINT       NOT NULL,
-    refund_approval_threshold NUMERIC(19,2),
     updated_at          TIMESTAMPTZ  NOT NULL
 );
