@@ -275,8 +275,14 @@ class RefundFlowIT {
 
     /** Publishes a merchant snapshot and waits until refund-service holds it. */
     void merchantSnapshot(long version, String status, int refundWindowDays) throws Exception {
+        merchantSnapshot(version, status, refundWindowDays, null);
+    }
+
+    /** @param refundApprovalThreshold {@code null} = no refund needs approval */
+    void merchantSnapshot(long version, String status, int refundWindowDays, String refundApprovalThreshold) throws Exception {
         var payload = new com.hpg.events.merchant.MerchantSnapshotPayload(merchantId, version, "City Hospital", status,
-                java.util.Set.of("UPI"), "AUTO", Money.inr("1.00"), Money.inr("50000.00"), Money.inr("100000.00"), null, 60, 3,
+                java.util.Set.of("UPI"), "AUTO", Money.inr("1.00"), Money.inr("50000.00"), Money.inr("100000.00"),
+                refundApprovalThreshold == null ? null : Money.inr(refundApprovalThreshold), 60, 3,
                 refundWindowDays, false, true, Instant.now());
         var envelope = new EventEnvelope<>(Ids.newId(), "MerchantSnapshot", 1, Instant.now(), "merchant-service", "Merchant",
                 merchantId.toString(), version, merchantId, null, null, payload);
@@ -335,7 +341,7 @@ class RefundFlowIT {
         return jwt().jwt(j -> j.subject("ops-alice")).authorities(new SimpleGrantedAuthority("ROLE_OPS"));
     }
 
-    /** A refund at or above the merchant's approval threshold (1000.00 in {@link #merchantSnapshot}). */
+    /** A refund at or above the merchant's approval threshold (1000.00 in the tests that use it). */
     String refundAwaitingApproval(UUID paymentId, String key) throws Exception {
         MvcResult result = refund(paymentId, "2000.00", key);
         assertThat(result.getResponse().getStatus()).isEqualTo(202);
@@ -345,8 +351,27 @@ class RefundFlowIT {
     }
 
     @Test
+    void aNewerSnapshotChangesTheApprovalThreshold() throws Exception {
+        merchantSnapshot(1, "ACTIVE", 180, "1000.00");
+        assertThat(merchants.find(merchantId).orElseThrow().refundApprovalThreshold()).isEqualByComparingTo("1000.00");
+
+        merchantSnapshot(2, "ACTIVE", 180, "3000.00");
+        assertThat(merchants.find(merchantId).orElseThrow().refundApprovalThreshold()).isEqualByComparingTo("3000.00");
+
+        // Approval turned off: a large refund goes straight to the provider.
+        merchantSnapshot(3, "ACTIVE", 180, null);
+        assertThat(merchants.find(merchantId).orElseThrow().refundApprovalThreshold()).isNull();
+        UUID paymentId = capturedPayment("5000.00", "pay_TH");
+        razorpay.stubFor(WireMock.post("/v1/payments/pay_TH/refund").willReturn(okJson(refundJson("rfnd_TH1", "pending",
+                400000, "{{jsonPath request.body '$.receipt'}}")).withTransformers("response-template")));
+        MvcResult result = refund(paymentId, "4000.00", "key-threshold-off");
+        assertThat(result.getResponse().getStatus()).isEqualTo(201);
+        assertThat(json.readTree(result.getResponse().getContentAsString()).get("status").asText()).isEqualTo("PROCESSING");
+    }
+
+    @Test
     void opsApprovalSendsAHeldRefundToTheProvider() throws Exception {
-        merchantSnapshot(1, "ACTIVE", 180);
+        merchantSnapshot(1, "ACTIVE", 180, "1000.00");
         UUID paymentId = capturedPayment("5000.00", "pay_AP");
         razorpay.stubFor(WireMock.post("/v1/payments/pay_AP/refund").willReturn(okJson(refundJson("rfnd_AP1", "pending",
                 200000, "{{jsonPath request.body '$.receipt'}}")).withTransformers("response-template")));
@@ -388,7 +413,7 @@ class RefundFlowIT {
 
     @Test
     void opsRejectionFailsAHeldRefundAndReleasesItsAmount() throws Exception {
-        merchantSnapshot(1, "ACTIVE", 180);
+        merchantSnapshot(1, "ACTIVE", 180, "1000.00");
         UUID paymentId = capturedPayment("5000.00", "pay_RJ");
         String refundId = refundAwaitingApproval(paymentId, "key-reject-1");
 
