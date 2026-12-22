@@ -1,9 +1,9 @@
 // GitHub Codespaces / VS Code Dev Containers for the Healthcare Payment Gateway.
-// A new codespace installs Java 21, Docker and Node, builds everything once (post-create.sh) and starts the
+// A new codespace installs Java 25, Docker and Node, builds everything once (post-create.sh) and starts the
 // stack with demo data every time it starts (start.sh). Needs the 4-core / 16 GB machine.
 {
   "name": "Healthcare Payment Gateway",
-  "build": { "dockerfile": "Dockerfile" },   // Java 21 image minus its broken Yarn apt source
+  "build": { "dockerfile": "Dockerfile" },   // Java 25 image minus its broken Yarn apt source
   "features": {
     "ghcr.io/devcontainers/features/docker-in-docker:2": {},
     "ghcr.io/devcontainers/features/node:1": { "version": "lts" },

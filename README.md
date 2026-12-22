@@ -4,7 +4,7 @@ A multi-tenant payment gateway that hospitals integrate with to collect the pati
 part of a bill. It handles payments, refunds, the ledger, notifications and reconciliation. It is
 **not** a billing or insurance system.
 
-Java 21 · Spring Boot 3.5 · Spring Cloud Gateway · Spring Security / Authorization Server ·
+Java 25 · Spring Boot 3.5 · Spring Cloud Gateway · Spring Security / Authorization Server ·
 PostgreSQL · Flyway · Kafka · Redis · Testcontainers · Docker Compose
 
 > **Status: all phases complete (2–8)**: the full service architecture runs end to end, with tenant-isolation
@@ -67,14 +67,14 @@ docs/                        Architecture documentation
 
 ## Prerequisites
 
-- JDK 21 (`java -version`), Docker with Docker Compose v2, `openssl`; `curl` + `jq` for the smoke test.
+- JDK 25 (`java -version`), Docker with Docker Compose v2, `openssl`; `curl` + `jq` for the smoke test.
 - No local Maven needed — use the wrapper `./mvnw`.
 - Windows: run the scripts from Git Bash or WSL.
 
 ## Windows: double-click to run
 
 Install [Docker Desktop](https://www.docker.com/products/docker-desktop/), then double-click **`start-hpg.bat`**. It
-generates `deploy/env/.env`, builds the services (with your JDK 21 if installed, otherwise inside a Maven
+generates `deploy/env/.env`, builds the services (with your JDK 25 if installed, otherwise inside a Maven
 container), starts the stack, waits until it is healthy, prints the dashboard sign-in and opens
 http://localhost:8090. Double-click **`stop-hpg.bat`** to stop it.
 Double-click **`reset-hpg.bat`** to delete all local data (it asks first) and start again from an empty database.

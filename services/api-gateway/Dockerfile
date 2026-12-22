@@ -2,12 +2,12 @@
 # Build the jar first:  ./mvnw -pl services/api-gateway -am package -DskipTests
 # See services/merchant-service/Dockerfile for why the jar is built on the host.
 
-FROM eclipse-temurin:21-jre-alpine AS extract
+FROM eclipse-temurin:25-jre-alpine AS extract
 WORKDIR /build
 COPY target/api-gateway-*.jar app.jar
 RUN java -Djarmode=tools -jar app.jar extract --layers --launcher --destination extracted
 
-FROM eclipse-temurin:21-jre-alpine
+FROM eclipse-temurin:25-jre-alpine
 RUN addgroup -S hpg && adduser -S -G hpg hpg
 WORKDIR /app
 COPY --from=extract /build/extracted/dependencies/ ./

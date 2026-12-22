@@ -1,6 +1,6 @@
 # HPG in GitHub Codespaces
 
-A codespace sets itself up: it installs Java 21, Docker and Node, builds every service, and starts the whole
+A codespace sets itself up: it installs Java 25, Docker and Node, builds every service, and starts the whole
 stack with demo data. You only open it and wait.
 
 To run the same setup on your own computer with VS Code Dev Containers, see [dev-containers.md](dev-containers.md).

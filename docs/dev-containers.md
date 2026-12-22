@@ -1,7 +1,7 @@
 # HPG in VS Code Dev Containers (Windows, macOS, Linux)
 
 The same setup as [GitHub Codespaces](codespaces.md), but on your own computer: VS Code opens the project inside a
-container that has Java 21, Docker, Node and Claude Code, builds every service and starts the whole stack with
+container that has Java 25, Docker, Node and Claude Code, builds every service and starts the whole stack with
 demo data by itself.
 
 ## 1. Before you start (once)
