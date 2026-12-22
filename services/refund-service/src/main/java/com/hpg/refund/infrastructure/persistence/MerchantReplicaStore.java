@@ -45,7 +45,6 @@ public class MerchantReplicaStore {
         return jdbc.query("SELECT merchant_id, status, refund_window_days, snapshot_version, refund_approval_threshold FROM merchant_replica WHERE merchant_id = ?",
                 (rs, i) -> new MerchantReplica(rs.getObject(1, UUID.class), rs.getString(2), rs.getInt(3),
                         rs.getLong(4), rs.getBigDecimal(5)),
-hj
                 merchantId).stream().findFirst();
     }
 }

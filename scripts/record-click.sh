@@ -10,7 +10,7 @@
 #
 # The report: target/click-report/summary.txt (every file, method and line that ran, per service) and
 # target/click-report/<service>/index.html (the source code with every line that ran in green).
-# Needs Java 21 and Docker (both in the codespace / dev container). Runs `up` with HPG_TRACE_EXPORT and the
+# Needs Java 25 and Docker (both in the codespace / dev container). Runs `up` with HPG_TRACE_EXPORT and the
 # obs profile when OBS=1, or when Jaeger is already running (the codespace starts it), so Jaeger shows the click.
 set -euo pipefail
 cd "$(dirname "$0")/.."
