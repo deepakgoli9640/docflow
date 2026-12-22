@@ -6,6 +6,7 @@ import com.hpg.common.money.Money;
 import com.hpg.refund.domain.InitiatedBy;
 import com.hpg.refund.domain.Refund;
 import com.hpg.refund.domain.RefundErrorCode;
+import com.hpg.refund.domain.RefundStatus;
 import com.hpg.refund.domain.RefundablePayment;
 import com.hpg.refund.infrastructure.persistence.MerchantReplicaStore;
 import com.hpg.refund.infrastructure.persistence.RefundRepository;
@@ -17,6 +18,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Map;
@@ -64,19 +66,78 @@ public class RefundService {
         this.clock = clock;
     }
 
-    public RefundResult create(CreateRefundCommand command, String idempotencyKey, Object requestForHash) {
-        idempotency.requireValidKey(idempotencyKey);
-        String hash = idempotency.hash(requestForHash);
-        var replay = idempotency.findReplay(command.merchantId(), OPERATION, idempotencyKey, hash);
-        if (replay.isPresent()) {
-            Refund existing = refunds.findById(replay.get().resourceId()).orElseThrow();
-            return new RefundResult(existing, replay.get().responseStatus(), true);
-        }
+   public RefundResult create(
+        CreateRefundCommand command,
+        String idempotencyKey,
+        Object requestForHash) {
 
-        Refund refund = tx.execute(status -> reserveAndCreate(command, idempotencyKey, hash));
-        Refund submitted = processor.submit(refund.getId());
-        return new RefundResult(submitted, 201, false);
+    // 1. Validate idempotency key
+    idempotency.requireValidKey(idempotencyKey);
+
+    String hash = idempotency.hash(requestForHash);
+
+    // 2. Check idempotency replay
+    var replay = idempotency.findReplay(
+            command.merchantId(),
+            OPERATION,
+            idempotencyKey,
+            hash
+    );
+
+    if (replay.isPresent()) {
+        Refund existing = refunds.findById(
+                replay.get().resourceId()
+        ).orElseThrow();
+
+        return new RefundResult(
+                existing,
+                replay.get().responseStatus(),
+                true
+        );
     }
+
+    // 3. Determine approval requirement from the merchant snapshot.
+    BigDecimal threshold = merchants.find(command.merchantId())
+            .map(MerchantReplicaStore.MerchantReplica::refundApprovalThreshold)
+            .orElse(null);
+    boolean approvalRequired = threshold != null
+            && command.amount().amount().compareTo(threshold) >= 0;
+
+    // 4. Create refund with appropriate initial status
+    Refund refund = tx.execute(status -> {
+
+        Refund newRefund = reserveAndCreate(
+                command,
+                idempotencyKey,
+                hash
+        );
+
+        if (approvalRequired) {
+            newRefund.transition(RefundStatus.PENDING_APPROVAL, clock.instant());
+            refunds.save(newRefund);
+            return newRefund;
+        }
+        return refunds.save(newRefund);
+    });
+
+    // 5. If approval is required, do not submit to processor
+    if (approvalRequired) {
+        return new RefundResult(
+                refund,
+                202,
+                false
+        );
+    }
+
+    // 6. Normal refund processing
+    Refund submitted = processor.submit(refund.getId());
+
+    return new RefundResult(
+            submitted,
+            201,
+            false
+    );
+}
 
     private Refund reserveAndCreate(CreateRefundCommand c, String key, String hash) {
         Instant now = clock.instant();

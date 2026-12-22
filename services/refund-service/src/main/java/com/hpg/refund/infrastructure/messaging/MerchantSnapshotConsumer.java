@@ -36,7 +36,9 @@ public class MerchantSnapshotConsumer {
             return;
         }
         MerchantSnapshotPayload s = event.payloadAs(MerchantSnapshotPayload.class);
-        if (replicas.upsert(s.merchantId(), s.status(), s.refundWindowDays(), s.snapshotVersion(), clock.instant())) {
+        java.math.BigDecimal threshold = s.refundApprovalThreshold() == null
+                ? null : s.refundApprovalThreshold().amount();
+        if (replicas.upsert(s.merchantId(), s.status(), s.refundWindowDays(), s.snapshotVersion(), threshold, clock.instant())) {
             log.info("Merchant replica updated merchantId={} version={} status={}", s.merchantId(), s.snapshotVersion(),
                     s.status());
         }

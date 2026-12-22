@@ -47,7 +47,7 @@ CREATE TABLE refunds (
     created_by          VARCHAR(100)  NOT NULL,
     updated_by          VARCHAR(100)  NOT NULL,
     CONSTRAINT ck_refunds_amount_positive CHECK (amount > 0),
-    CONSTRAINT ck_refunds_status CHECK (status IN ('CREATED', 'PROCESSING', 'UNKNOWN', 'COMPLETED', 'FAILED')),
+    CONSTRAINT ck_refunds_status CHECK (status IN ('CREATED', 'PENDING_APPROVAL', 'PROCESSING', 'UNKNOWN', 'COMPLETED', 'FAILED')),
     CONSTRAINT ck_refunds_initiated_by CHECK (initiated_by IN ('MERCHANT', 'OPS', 'SYSTEM')),
     CONSTRAINT ck_refunds_completed_at CHECK (status <> 'COMPLETED' OR completed_at IS NOT NULL)
 );

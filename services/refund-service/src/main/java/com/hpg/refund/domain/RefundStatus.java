@@ -19,13 +19,15 @@ import java.util.Set;
  */
 public enum RefundStatus {
     CREATED,
+    PENDING_APPROVAL,
     PROCESSING,
     UNKNOWN,
     COMPLETED,
     FAILED;
 
     private static final Map<RefundStatus, Set<RefundStatus>> ALLOWED = Map.of(
-            CREATED, EnumSet.of(PROCESSING, COMPLETED, FAILED, UNKNOWN),
+            CREATED, EnumSet.of(PENDING_APPROVAL, PROCESSING, COMPLETED, FAILED, UNKNOWN),
+            PENDING_APPROVAL, EnumSet.of(PROCESSING, COMPLETED, FAILED),
             UNKNOWN, EnumSet.of(CREATED, PROCESSING, COMPLETED, FAILED),
             PROCESSING, EnumSet.of(COMPLETED, FAILED),
             COMPLETED, EnumSet.noneOf(RefundStatus.class),
