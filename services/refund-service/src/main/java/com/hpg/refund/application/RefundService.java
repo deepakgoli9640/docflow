@@ -116,9 +116,10 @@ public class RefundService {
         );
 
         if (approvalRequired) {
-            newRefund.transition(RefundStatus.PENDING_APPROVAL, clock.instant());
-            refunds.save(newRefund);
-            return newRefund;
+            // Through RefundTransitions, so the status history records the hold like every other change.
+            transitions.apply(newRefund, RefundStatus.PENDING_APPROVAL,
+                    "at or above the approval threshold of " + threshold.toPlainString(), idempotencyKey);
+            return refunds.save(newRefund);
         }
         return refunds.save(newRefund);
     });
