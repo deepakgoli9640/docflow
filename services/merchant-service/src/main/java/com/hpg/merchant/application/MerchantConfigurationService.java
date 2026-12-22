@@ -113,6 +113,9 @@ public class MerchantConfigurationService {
     void validate(PaymentSettings s) {
         String currency = properties.currency();
         for (Money m : new Money[] {s.minAmount(), s.maxAmountPerTransaction(), s.dailyLimit(),s.refundApprovalThreshold()}) {
+            if (m == null) {
+                continue;
+            }
             if (!m.currency().equals(currency)) {
                 throw new BusinessException(MerchantErrorCode.UNSUPPORTED_CURRENCY,
                         "Only " + currency + " is supported.", Map.of("supportedCurrencies", java.util.List.of(currency)));

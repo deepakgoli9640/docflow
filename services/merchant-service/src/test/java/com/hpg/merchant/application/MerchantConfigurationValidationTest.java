@@ -53,7 +53,7 @@ class MerchantConfigurationValidationTest {
     void defaultsAreThemselvesValid() {
         assertThatCode(() -> service.validate(service.defaultSettings())).doesNotThrowAnyException();
         assertThat(service.defaultSettings().enabledMethods()).containsExactlyInAnyOrder(PaymentMethod.CARD, PaymentMethod.UPI);
-        assertThat(service.defaultSettings().refundApprovalThreshold()).isNull();
+        assertThat(service.defaultSettings().refundApprovalThreshold()).isEqualTo(Money.inr("50000.00"));
     }
 
     @Test

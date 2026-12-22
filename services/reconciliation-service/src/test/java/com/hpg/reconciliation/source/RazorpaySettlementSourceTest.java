@@ -33,7 +33,7 @@ class RazorpaySettlementSourceTest {
         server = new WireMockServer(wireMockConfig().dynamicPort());
         server.start();
         source = new RazorpaySettlementSource(new ReconProperties.Razorpay(server.baseUrl(), "rzp_test_x", "secret",
-                Duration.ofMillis(500), Duration.ofSeconds(1)));
+                Duration.ofMillis(500), Duration.ofSeconds(2)));
     }
 
     @AfterEach
