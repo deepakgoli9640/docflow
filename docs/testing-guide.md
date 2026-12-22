@@ -20,7 +20,7 @@ response (see [6](#6-reporting-a-problem)).
 
 ## 1. Set up
 
-**You need:** Docker with Docker Compose v2, JDK 21, `curl`, `jq`, `openssl`, about **8 GB of free RAM** and a
+**You need:** Docker with Docker Compose v2, JDK 25, `curl`, `jq`, `openssl`, about **8 GB of free RAM** and a
 browser. Linux, macOS, or Windows with WSL / Git Bash.
 
 > **Windows, no terminal:** double-click `start-hpg.bat` (README, "Windows: double-click to run"). On an 8 GB

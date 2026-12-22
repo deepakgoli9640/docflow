@@ -4,13 +4,13 @@
 # cache inside Docker (matters on an 8 GB laptop), and CI builds the jar once for both tests and image.
 
 # --- Stage 1: split the fat jar into layers (dependencies change rarely, app code often) ---
-FROM eclipse-temurin:21-jre-alpine AS extract
+FROM eclipse-temurin:25-jre-alpine AS extract
 WORKDIR /build
 COPY target/reconciliation-service-*.jar app.jar
 RUN java -Djarmode=tools -jar app.jar extract --layers --launcher --destination extracted
 
 # --- Stage 2: runtime ---
-FROM eclipse-temurin:21-jre-alpine
+FROM eclipse-temurin:25-jre-alpine
 RUN addgroup -S hpg && adduser -S -G hpg hpg
 WORKDIR /app
 COPY --from=extract /build/extracted/dependencies/ ./

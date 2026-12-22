@@ -242,7 +242,7 @@ Full reasoning is in the [decision log](decisions.md).
 
 | Concern | Choice |
 |---|---|
-| Language / framework | Java 21, Spring Boot 3.5.x, Spring Cloud 2025.0.x |
+| Language / framework | Java 25, Spring Boot 3.5.x, Spring Cloud 2025.0.x |
 | Edge | Spring Cloud Gateway (reactive) |
 | Persistence | PostgreSQL 16, Spring Data JPA/Hibernate, Flyway, optimistic locking (`@Version`) |
 | Messaging | Apache Kafka (KRaft, no ZooKeeper), Spring Kafka, JSON events with explicit versions |

@@ -1,5 +1,5 @@
-# Base for the HPG codespace: Java 21 + Maven (devcontainers image).
-FROM mcr.microsoft.com/devcontainers/java:1-21-bookworm
+# Base for the HPG codespace: Java 25 + Maven (devcontainers image).
+FROM mcr.microsoft.com/devcontainers/java:1-25-bookworm
 
 # The image ships a Yarn apt source whose signing key no longer verifies, so `apt-get update` fails with
 # "The repository 'https://dl.yarnpkg.com/debian stable InRelease' is not signed", and the Docker-in-Docker

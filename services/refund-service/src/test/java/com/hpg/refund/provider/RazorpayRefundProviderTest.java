@@ -36,7 +36,7 @@ class RazorpayRefundProviderTest {
         server = new WireMockServer(wireMockConfig().dynamicPort());
         server.start();
         provider = new RazorpayRefundProvider(new RazorpayProperties(server.baseUrl(), "rzp_test_x", "secret",
-                "whsecret", Duration.ofMillis(500), Duration.ofMillis(500)), new ObjectMapper());
+                "whsecret", Duration.ofMillis(500), Duration.ofMillis(2000)), new ObjectMapper());
     }
 
     @AfterEach
@@ -89,7 +89,7 @@ class RazorpayRefundProviderTest {
 
     @Test
     void mapsASlowResponseToTimeoutBecauseTheRefundMayExist() {
-        server.stubFor(post("/v1/payments/pay_1/refund").willReturn(okJson("{}").withFixedDelay(1500)));
+        server.stubFor(post("/v1/payments/pay_1/refund").willReturn(okJson("{}").withFixedDelay(2500)));
         assertThatThrownBy(() -> provider.createRefund("pay_1", Money.inr("1.00"), UUID.randomUUID()))
                 .isInstanceOf(ProviderTimeoutException.class);
     }
