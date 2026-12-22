@@ -59,7 +59,7 @@ class RazorpayPaymentProviderTest {
     @BeforeEach
     void setUp() {
         RazorpayProperties properties = new RazorpayProperties(razorpay.baseUrl(), KEY_ID, KEY_SECRET, WEBHOOK_SECRET,
-                null, Duration.ofMillis(500), Duration.ofMillis(800));
+                null, Duration.ofMillis(500), Duration.ofMillis(2000));
         provider = new RazorpayPaymentProvider(properties, new ObjectMapper());
     }
 
@@ -131,7 +131,7 @@ class RazorpayPaymentProviderTest {
     @Test
     void slowResponseIsATimeoutWithUnknownOutcome() {
         razorpay.stubFor(post("/v1/payments/pay_1/capture").willReturn(okJson(payment("pay_1", "captured"))
-                .withFixedDelay(2_000)));
+                .withFixedDelay(3_000)));
         assertThatThrownBy(() -> provider.capture("pay_1", Money.inr("20000.00")))
                 .isInstanceOf(ProviderTimeoutException.class);
     }
@@ -248,7 +248,7 @@ class RazorpayPaymentProviderTest {
     @Test
     void timedOutCaptureIsNeverRetried() {
         razorpay.stubFor(post("/v1/payments/pay_1/capture").willReturn(okJson(payment("pay_1", "captured"))
-                .withFixedDelay(2_000)));
+                .withFixedDelay(3_000)));
         assertThatThrownBy(() -> resilient(CircuitBreaker.ofDefaults("cb")).capture("pay_1", Money.inr("20000.00")))
                 .isInstanceOf(ProviderTimeoutException.class);
         razorpay.verify(1, postRequestedFor(urlEqualTo("/v1/payments/pay_1/capture")));

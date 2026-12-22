@@ -11,6 +11,7 @@ import java.util.UUID;
 public record RefundResponse(
         UUID id,
         UUID paymentId,
+        UUID merchantId,
         Money amount,
         String status,
         String reason,
@@ -36,7 +37,7 @@ public record RefundResponse(
     }
 
     private static RefundResponse of(Refund r, List<StatusChange> history) {
-        return new RefundResponse(r.getId(), r.getPaymentId(), r.amount(), r.getStatus().name(), r.getReason(),
+        return new RefundResponse(r.getId(), r.getPaymentId(), r.getMerchantId(), r.amount(), r.getStatus().name(), r.getReason(),
                 r.getInitiatedBy().name(), r.getProviderRefundId(), r.getFailureCode(), r.getFailureReason(),
                 r.getCreatedAt(), r.getUpdatedAt(), r.getCompletedAt(), history);
     }

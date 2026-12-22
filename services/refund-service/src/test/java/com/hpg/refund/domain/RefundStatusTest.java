@@ -13,6 +13,8 @@ class RefundStatusTest {
             "CREATED, PROCESSING, true", "CREATED, COMPLETED, true", "CREATED, FAILED, true", "CREATED, UNKNOWN, true",
             "UNKNOWN, CREATED, true", "UNKNOWN, PROCESSING, true", "UNKNOWN, COMPLETED, true", "UNKNOWN, FAILED, true",
             "PROCESSING, COMPLETED, true", "PROCESSING, FAILED, true",
+            "CREATED, PENDING_APPROVAL, true", "PENDING_APPROVAL, CREATED, true", "PENDING_APPROVAL, UNKNOWN, false",
+            "PROCESSING, PENDING_APPROVAL, false",
             "PROCESSING, CREATED, false", "PROCESSING, UNKNOWN, false", "CREATED, CREATED, false",
             "COMPLETED, FAILED, false", "FAILED, COMPLETED, false", "COMPLETED, PROCESSING, false"})
     void transitions(RefundStatus from, RefundStatus to, boolean allowed) {

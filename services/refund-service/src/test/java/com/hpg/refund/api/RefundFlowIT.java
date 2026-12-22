@@ -275,8 +275,14 @@ class RefundFlowIT {
 
     /** Publishes a merchant snapshot and waits until refund-service holds it. */
     void merchantSnapshot(long version, String status, int refundWindowDays) throws Exception {
+        merchantSnapshot(version, status, refundWindowDays, null);
+    }
+
+    /** @param refundApprovalThreshold {@code null} = no refund needs approval */
+    void merchantSnapshot(long version, String status, int refundWindowDays, String refundApprovalThreshold) throws Exception {
         var payload = new com.hpg.events.merchant.MerchantSnapshotPayload(merchantId, version, "City Hospital", status,
-                java.util.Set.of("UPI"), "AUTO", Money.inr("1.00"), Money.inr("50000.00"), Money.inr("100000.00"), null, 60, 3,
+                java.util.Set.of("UPI"), "AUTO", Money.inr("1.00"), Money.inr("50000.00"), Money.inr("100000.00"),
+                refundApprovalThreshold == null ? null : Money.inr(refundApprovalThreshold), 60, 3,
                 refundWindowDays, false, true, Instant.now());
         var envelope = new EventEnvelope<>(Ids.newId(), "MerchantSnapshot", 1, Instant.now(), "merchant-service", "Merchant",
                 merchantId.toString(), version, merchantId, null, null, payload);
@@ -329,6 +335,124 @@ class RefundFlowIT {
                 .andExpect(status().isOk());
         mvc.perform(get("/api/v1/refunds/{id}", refundId).with(merchant()))
                 .andExpect(jsonPath("$.status").value("PROCESSING"));
+    }
+
+    RequestPostProcessor ops() {
+        return jwt().jwt(j -> j.subject("ops-alice")).authorities(new SimpleGrantedAuthority("ROLE_OPS"));
+    }
+
+    /** A refund at or above the merchant's approval threshold (1000.00 in the tests that use it). */
+    String refundAwaitingApproval(UUID paymentId, String key) throws Exception {
+        MvcResult result = refund(paymentId, "2000.00", key);
+        assertThat(result.getResponse().getStatus()).isEqualTo(202);
+        JsonNode created = json.readTree(result.getResponse().getContentAsString());
+        assertThat(created.get("status").asText()).isEqualTo("PENDING_APPROVAL");
+        return created.get("id").asText();
+    }
+
+    @Test
+    void aNewerSnapshotChangesTheApprovalThreshold() throws Exception {
+        merchantSnapshot(1, "ACTIVE", 180, "1000.00");
+        assertThat(merchants.find(merchantId).orElseThrow().refundApprovalThreshold()).isEqualByComparingTo("1000.00");
+
+        merchantSnapshot(2, "ACTIVE", 180, "3000.00");
+        assertThat(merchants.find(merchantId).orElseThrow().refundApprovalThreshold()).isEqualByComparingTo("3000.00");
+
+        // Approval turned off: a large refund goes straight to the provider.
+        merchantSnapshot(3, "ACTIVE", 180, null);
+        assertThat(merchants.find(merchantId).orElseThrow().refundApprovalThreshold()).isNull();
+        UUID paymentId = capturedPayment("5000.00", "pay_TH");
+        razorpay.stubFor(WireMock.post("/v1/payments/pay_TH/refund").willReturn(okJson(refundJson("rfnd_TH1", "pending",
+                400000, "{{jsonPath request.body '$.receipt'}}")).withTransformers("response-template")));
+        MvcResult result = refund(paymentId, "4000.00", "key-threshold-off");
+        assertThat(result.getResponse().getStatus()).isEqualTo(201);
+        assertThat(json.readTree(result.getResponse().getContentAsString()).get("status").asText()).isEqualTo("PROCESSING");
+    }
+
+    @Test
+    void opsApprovalSendsAHeldRefundToTheProvider() throws Exception {
+        merchantSnapshot(1, "ACTIVE", 180, "1000.00");
+        UUID paymentId = capturedPayment("5000.00", "pay_AP");
+        razorpay.stubFor(WireMock.post("/v1/payments/pay_AP/refund").willReturn(okJson(refundJson("rfnd_AP1", "pending",
+                200000, "{{jsonPath request.body '$.receipt'}}")).withTransformers("response-template")));
+
+        String refundId = refundAwaitingApproval(paymentId, "key-approve-1");
+        razorpay.verify(0, postRequestedFor(urlEqualTo("/v1/payments/pay_AP/refund")));
+        // Held, but its amount is already reserved.
+        assertThat(refundables.find(paymentId).orElseThrow().remainingRefundable()).isEqualTo(Money.inr("3000.00"));
+
+        // The merchant cannot approve its own refund.
+        mvc.perform(post("/api/v1/admin/refunds/{id}/approve", refundId).with(merchant()))
+                .andExpect(status().isForbidden());
+        razorpay.verify(0, postRequestedFor(urlEqualTo("/v1/payments/pay_AP/refund")));
+
+        mvc.perform(post("/api/v1/admin/refunds/{id}/approve", refundId).with(ops()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PROCESSING"))
+                .andExpect(jsonPath("$.merchantId").value(merchantId.toString()));
+        razorpay.verify(1, postRequestedFor(urlEqualTo("/v1/payments/pay_AP/refund")));
+
+        mvc.perform(get("/api/v1/admin/refunds/{id}", refundId).with(ops()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.providerRefundId").value("rfnd_AP1"))
+                .andExpect(jsonPath("$.statusHistory[0].to").value("CREATED"))
+                .andExpect(jsonPath("$.statusHistory[1].from").value("CREATED"))
+                .andExpect(jsonPath("$.statusHistory[1].to").value("PENDING_APPROVAL"))
+                .andExpect(jsonPath("$.statusHistory[1].reason").value("at or above the approval threshold of 1000.00"))
+                .andExpect(jsonPath("$.statusHistory[2].from").value("PENDING_APPROVAL"))
+                .andExpect(jsonPath("$.statusHistory[2].to").value("CREATED"))
+                .andExpect(jsonPath("$.statusHistory[2].reason").value("approved by operations"))
+                .andExpect(jsonPath("$.statusHistory[3].to").value("PROCESSING"));
+
+        // A second approval is refused and does not send the refund again.
+        mvc.perform(post("/api/v1/admin/refunds/{id}/approve", refundId).with(ops()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("REFUND_NOT_PENDING_APPROVAL"));
+        razorpay.verify(1, postRequestedFor(urlEqualTo("/v1/payments/pay_AP/refund")));
+    }
+
+    @Test
+    void opsRejectionFailsAHeldRefundAndReleasesItsAmount() throws Exception {
+        merchantSnapshot(1, "ACTIVE", 180, "1000.00");
+        UUID paymentId = capturedPayment("5000.00", "pay_RJ");
+        String refundId = refundAwaitingApproval(paymentId, "key-reject-1");
+
+        // A reason is required.
+        mvc.perform(post("/api/v1/admin/refunds/{id}/reject", refundId).with(ops())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"  \"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("VALIDATION_FAILED"));
+        // The merchant cannot reject either.
+        mvc.perform(post("/api/v1/admin/refunds/{id}/reject", refundId).with(merchant())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"no\"}"))
+                .andExpect(status().isForbidden());
+
+        mvc.perform(post("/api/v1/admin/refunds/{id}/reject", refundId).with(ops())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"Duplicate of an insurance refund\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("FAILED"))
+                .andExpect(jsonPath("$.failureCode").value("REJECTED"))
+                .andExpect(jsonPath("$.failureReason").value("Duplicate of an insurance refund"));
+
+        // The hospital sees why, the whole amount is refundable again, and nothing reached the provider.
+        mvc.perform(get("/api/v1/refunds/{id}", refundId).with(merchant()))
+                .andExpect(jsonPath("$.status").value("FAILED"))
+                .andExpect(jsonPath("$.failureReason").value("Duplicate of an insurance refund"))
+                .andExpect(jsonPath("$.statusHistory[*].to").value(
+                        org.hamcrest.Matchers.contains("CREATED", "PENDING_APPROVAL", "FAILED")));
+        assertThat(refundables.find(paymentId).orElseThrow().remainingRefundable()).isEqualTo(Money.inr("5000.00"));
+        razorpay.verify(0, postRequestedFor(urlEqualTo("/v1/payments/pay_RJ/refund")));
+        assertThat(outbox.findByAggregateIdOrderByIdAsc(refundId))
+                .extracting(OutboxEvent::getEventType).containsExactly("RefundInitiated", "RefundFailed");
+
+        // Once rejected it can be neither approved nor rejected again.
+        mvc.perform(post("/api/v1/admin/refunds/{id}/approve", refundId).with(ops()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("REFUND_NOT_PENDING_APPROVAL"));
+        mvc.perform(post("/api/v1/admin/refunds/{id}/reject", refundId).with(ops())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"again\"}"))
+                .andExpect(status().isConflict());
+        razorpay.verify(0, postRequestedFor(urlEqualTo("/v1/payments/pay_RJ/refund")));
     }
 
     @Test

@@ -13,7 +13,7 @@ const sameOrigin = (url) => {
 };
 
 const PAYMENT_STATUSES = ['CREATED', 'PENDING', 'PROCESSING', 'AUTHORIZED', 'CAPTURED', 'FAILED', 'CANCELLED', 'EXPIRED', 'UNKNOWN'];
-const REFUND_STATUSES = ['CREATED', 'PROCESSING', 'UNKNOWN', 'COMPLETED', 'FAILED'];
+const REFUND_STATUSES = ['CREATED','PENDING_APPROVAL', 'PROCESSING', 'UNKNOWN', 'COMPLETED', 'FAILED'];
 const TXN_STATUSES = ['INITIATED', 'AUTHORIZED', 'CAPTURED', 'COMPLETED', 'FAILED', 'CANCELLED', 'EXPIRED'];
 const all = (label) => [['', label]];
 const opts = (list) => list.map((s) => [s, humanize(s)]);
@@ -123,8 +123,9 @@ function paymentDrawer(id) {
     ]);
     const refunds = refundsPage.content;
     const refunded = refunds.filter((r) => r.status === 'COMPLETED').reduce((sum, r) => sum + Number(r.amount.amount), 0);
-    const inFlight = refunds.filter((r) => ['CREATED', 'PROCESSING', 'UNKNOWN'].includes(r.status))
+    const inFlight = refunds.filter((r) => ['CREATED', 'PENDING_APPROVAL', 'PROCESSING', 'UNKNOWN'].includes(r.status))
       .reduce((sum, r) => sum + Number(r.amount.amount), 0);
+    const pendingApproval = refunds.some((r) => r.status === 'PENDING_APPROVAL');
     const remaining = Math.max(0, Number(p.amount.amount) - refunded - inFlight).toFixed(2);
     const after = () => { ctx.refresh(); };
 
@@ -145,9 +146,11 @@ function paymentDrawer(id) {
         async (v) => { await api(`/api/v1/payments/${id}/cancel`, { method: 'POST', idempotencyKey: newIdempotencyKey(), body: { reason: v.reason } }); toast('Payment cancelled'); after(); },
         { confirmLabel: 'Cancel payment', danger: true, reason: 'Reason' }), { variant: 'danger' }));
     }
-    if (p.status === 'CAPTURED' && Number(remaining) > 0) {
-      actions.push(button('Refund', () => refundDialog({ paymentId: id, amount: remaining, max: remaining, currency: p.amount.currency }, after),
-        { variant: 'secondary' }));
+    if (p.status === 'CAPTURED' && (Number(remaining) > 0 || pendingApproval)) {
+      actions.push(button(pendingApproval ? 'Refund pending approval' : 'Refund',
+        () => refundDialog({ paymentId: id, amount: remaining, max: remaining, currency: p.amount.currency }, after),
+        { variant: 'secondary', disabled: pendingApproval,
+          title: pendingApproval ? 'A refund of this payment is waiting for approval.' : undefined }));
     }
 
     return h('div', { class: 'stack' },
@@ -273,9 +276,17 @@ function refundDialog({ paymentId, amount, max, currency = 'INR' }, onDone) {
       method: 'POST', idempotencyKey: key,
       body: { paymentId: v.paymentId, amount: { amount: toAmount(v.amount), currency }, reason: v.reason },
     });
-    toast(`Refund of ${money(data.amount)}: ${humanize(data.status)}`, data.status === 'FAILED' ? 'bad' : 'good');
     onDone?.();
-  }, { submitLabel: 'Refund', intro: 'The refund goes back to the patient\'s original payment method.' });
+    if (data.status === 'PENDING_APPROVAL') {
+      return h('div', { class: 'stack' },
+        h('div', { class: 'alert alert-warn' },
+          `Refund of ${money(data.amount)} is pending approval. It is at or above your refund approval threshold, `
+          + 'so it will not be sent to the patient until it is approved.'),
+        fields([['Refund ID', h('code', {}, data.id)], ['Status', badge(data.status)]]));
+    }
+    toast(`Refund of ${money(data.amount)}: ${humanize(data.status)}`, data.status === 'FAILED' ? 'bad' : 'good');
+  }, { submitLabel: 'Refund', intro: 'The refund goes back to the patient\'s original payment method. '
+    + 'Refunds at or above your refund approval threshold wait for approval before they are sent.' });
 }
 
 // ============================================================ Disputes

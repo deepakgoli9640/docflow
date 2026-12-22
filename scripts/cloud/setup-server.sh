@@ -100,7 +100,7 @@ grep -q '^HPG_PAYMENT_PROVIDER=simulated' "$env_file" || echo "Note: HPG_PAYMENT
 # ------------------------------------------------------------------ 6. Build
 step "Building the services (first run: 10-20 minutes)"
 docker run --rm -v "$APP_DIR:/src" -v hpg-maven-cache:/root/.m2 -w /src \
-    maven:3.9.9-eclipse-temurin-21 mvn -B -ntp -q -DskipTests package
+    maven:3.9.9-eclipse-temurin-25 mvn -B -ntp -q -DskipTests package
 
 # ------------------------------------------------------------------ 7. Start the stack
 compose=(docker compose -f deploy/docker-compose.yml --profile infra --profile core --profile refund

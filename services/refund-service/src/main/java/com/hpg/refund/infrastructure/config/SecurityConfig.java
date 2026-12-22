@@ -35,7 +35,8 @@ public class SecurityConfig {
                         .requestMatchers("/actuator/health/**", "/actuator/info", "/actuator/prometheus").permitAll()
                         .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                         .requestMatchers("/error").permitAll()
-                        .requestMatchers("/api/v1/refunds", "/api/v1/refunds/**").hasRole(Roles.MERCHANT)
+                        .requestMatchers("/api/v1/admin/refunds", "/api/v1/admin/refunds/**").hasRole(Roles.OPS)
+                        .requestMatchers("/api/v1/refunds","/api/v1/refunds/**").hasRole(Roles.MERCHANT)
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(rs -> rs
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtConverter))

@@ -38,8 +38,23 @@ public class RefundQueryService {
         return new RefundDetails(refund, history.findByRefundIdOrderByIdAsc(refundId));
     }
 
+    /** OPS: any merchant's refund. */
+    public RefundDetails getAny(UUID refundId) {
+        Refund refund = refunds.findById(refundId)
+                .orElseThrow(() -> new NotFoundException(RefundErrorCode.REFUND_NOT_FOUND, "Refund " + refundId + " not found"));
+        return new RefundDetails(refund, history.findByRefundIdOrderByIdAsc(refundId));
+    }
+
     public Page<Refund> list(UUID merchantId, UUID paymentId, RefundStatus status, Pageable pageable) {
-        Specification<Refund> spec = (root, q, cb) -> cb.equal(root.get("merchantId"), merchantId);
+        return listAll(java.util.Objects.requireNonNull(merchantId), paymentId, status, pageable);
+    }
+
+    /** OPS: refunds across merchants; {@code merchantId} null = all. */
+    public Page<Refund> listAll(UUID merchantId, UUID paymentId, RefundStatus status, Pageable pageable) {
+        Specification<Refund> spec = (root, q, cb) -> cb.conjunction();
+        if (merchantId != null) {
+            spec = spec.and((root, q, cb) -> cb.equal(root.get("merchantId"), merchantId));
+        }
         if (paymentId != null) {
             spec = spec.and((root, q, cb) -> cb.equal(root.get("paymentId"), paymentId));
         }

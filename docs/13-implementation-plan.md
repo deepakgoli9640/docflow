@@ -15,7 +15,7 @@ Delivered as planned, with these differences:
 - Tests: 114 total — 69 unit, 45 integration (Testcontainers PostgreSQL and Redis, WireMock).
 
 - Maven multi-module skeleton, parent POM with Spring Boot 3.5.x / Spring Cloud 2025.0.x BOMs,
-  Java 21, enforcer plugin, Spotless formatting.
+  Java 25, enforcer plugin, Spotless formatting.
 - `platform/common`: `Money`, Problem Details error model, base `GlobalExceptionHandler`,
   correlation-ID filter, masking utilities.
 - `deploy/docker-compose.yml` with the `infra` profile; Postgres init script creating one database

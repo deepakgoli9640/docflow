@@ -128,14 +128,14 @@ One Dockerfile per service. The jar is built on the host (`./mvnw package`) and 
 packages it: running Maven inside Docker would keep a second multi-GB dependency cache on an 8 GB
 laptop, and CI builds the jar once for both tests and the image. Two stages: extract Spring Boot
 **layers** (dependencies change rarely, so rebuilds only replace the small application layer) →
-runtime on `eclipse-temurin:21-jre-alpine` as a non-root user. The gateway serves the API on 8080 and
+runtime on `eclipse-temurin:25-jre-alpine` as a non-root user. The gateway serves the API on 8080 and
 actuator on a separate port 9080 that is never published publicly.
 
 ## 6. CI/CD (GitHub Actions)
 
 `.github/workflows/ci.yml` on push and pull request:
 
-1. Checkout, set up Temurin JDK 21 with Maven cache.
+1. Checkout, set up Temurin JDK 25 with Maven cache.
 2. `./mvnw -B verify` — compiles all modules, runs unit tests and Testcontainers integration tests
    (GitHub-hosted runners have Docker).
 3. Upload test reports (Surefire/Failsafe) and JaCoCo coverage.
