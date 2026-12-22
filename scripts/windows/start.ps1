@@ -1,5 +1,5 @@
 # Starts the HPG stack on Windows. Launched by start-hpg.bat (double-click it).
-# Needs only Docker Desktop. JDK 21 is used for the build if it is installed; otherwise the build
+# Needs only Docker Desktop. JDK 25 is used for the build if it is installed; otherwise the build
 # runs inside a Maven container, so nothing else has to be installed.
 #
 # -Lite (start-hpg-lite.bat): for laptops with 8 GB RAM. Builds and starts only what the core payment flow
@@ -84,15 +84,15 @@ if (Get-Command java -ErrorAction SilentlyContinue) {
     $v = cmd /c 'java -version 2>&1' | Select-Object -First 1
     if ($v -match '"(\d+)') { $javaMajor = [int]$Matches[1] }
 }
-if ($javaMajor -ge 21) {
+if ($javaMajor -ge 25) {
     Write-Host "Using the installed JDK $javaMajor."
     $env:MAVEN_OPTS = $mavenOpts
     & .\mvnw.cmd -B -ntp -DskipTests @buildArgs package
 } else {
-    Write-Host 'JDK 21 not found - building inside a Maven container instead.'
+    Write-Host 'JDK 25 not found - building inside a Maven container instead.'
     Write-Host 'First run: downloads the Maven image and all dependencies (often 10-20 minutes). Progress follows.'
     & docker run --rm -e "MAVEN_OPTS=$mavenOpts" -v "${root}:/src" -v 'hpg-maven-cache:/root/.m2' -w /src `
-        maven:3.9.9-eclipse-temurin-21 mvn -B -ntp -DskipTests @buildArgs package
+        maven:3.9.11-eclipse-temurin-25 mvn -B -ntp -DskipTests @buildArgs package
 }
 if ($LASTEXITCODE -ne 0) { Fail 'The build failed. See the messages above.' }
 Write-Host 'Build finished.'

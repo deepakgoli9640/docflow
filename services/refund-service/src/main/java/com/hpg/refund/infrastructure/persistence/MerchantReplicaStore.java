@@ -30,7 +30,7 @@ public class MerchantReplicaStore {
     /** Applies a snapshot unless an equal or newer version is already stored. @return true if applied */
     public boolean upsert(UUID merchantId, String status, int refundWindowDays, long version, BigDecimal refundApprovalThreshold, Instant now) {
         return jdbc.update("""
-                        INSERT INTO merchant_replica (mercha    nt_id, status, refund_window_days, snapshot_version, refund_approval_threshold, updated_at)
+                        INSERT INTO merchant_replica (merchant_id, status, refund_window_days, snapshot_version, refund_approval_threshold, updated_at)
                         VALUES (?, ?, ?, ?, ?, ?)
                         ON CONFLICT (merchant_id) DO UPDATE
                            SET status = EXCLUDED.status, refund_window_days = EXCLUDED.refund_window_days,
@@ -45,7 +45,6 @@ public class MerchantReplicaStore {
         return jdbc.query("SELECT merchant_id, status, refund_window_days, snapshot_version, refund_approval_threshold FROM merchant_replica WHERE merchant_id = ?",
                 (rs, i) -> new MerchantReplica(rs.getObject(1, UUID.class), rs.getString(2), rs.getInt(3),
                         rs.getLong(4), rs.getBigDecimal(5)),
-hj
                 merchantId).stream().findFirst();
     }
 }
