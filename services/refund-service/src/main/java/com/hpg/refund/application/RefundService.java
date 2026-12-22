@@ -2,6 +2,7 @@ package com.hpg.refund.application;
 
 import com.hpg.common.correlation.CorrelationId;
 import com.hpg.common.error.BusinessException;
+import com.hpg.common.error.NotFoundException;
 import com.hpg.common.money.Money;
 import com.hpg.refund.domain.InitiatedBy;
 import com.hpg.refund.domain.Refund;
@@ -14,6 +15,7 @@ import com.hpg.refund.infrastructure.persistence.OpenDisputeStore;
 import com.hpg.refund.infrastructure.persistence.RefundablePaymentStore;
 import com.hpg.refund.provider.RefundProvider;
 import org.slf4j.MDC;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -22,6 +24,7 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Map;
+import java.util.UUID;
 
 /**
  * Creating a refund (docs/03-refund-lifecycle.md §7):
@@ -138,6 +141,56 @@ public class RefundService {
             false
     );
 }
+
+    /**
+     * OPS approves a refund held at {@link RefundStatus#PENDING_APPROVAL}: it goes back to CREATED (the history
+     * row records who approved it) and is sent to the provider after commit, like any new refund. If the provider
+     * call does not go through now, the recovery job picks the CREATED refund up.
+     */
+    public Refund approve(UUID refundId) {
+        try {
+            tx.executeWithoutResult(status -> {
+                Refund r = refunds.findById(refundId).orElseThrow(() ->
+                        new NotFoundException(RefundErrorCode.REFUND_NOT_FOUND, "Refund " + refundId + " not found"));
+                if (r.getStatus() != RefundStatus.PENDING_APPROVAL) {
+                    throw notPendingApproval(r);
+                }
+                transitions.apply(r, RefundStatus.CREATED, "approved by operations", "ops-approval");
+                refunds.saveAndFlush(r);
+            });
+        } catch (OptimisticLockingFailureException e) {
+            // Approved (or changed) by someone else at the same moment.
+            throw notPendingApproval(refunds.findById(refundId).orElseThrow());
+        }
+        return processor.submit(refundId);
+    }
+
+    /**
+     * OPS rejects a refund held at {@link RefundStatus#PENDING_APPROVAL}: it becomes FAILED with code
+     * {@code REJECTED}, its reserved amount is released and {@code RefundFailed} is published. Nothing reaches the
+     * provider.
+     */
+    public Refund reject(UUID refundId, String reason) {
+        try {
+            return tx.execute(status -> {
+                Refund r = refunds.findById(refundId).orElseThrow(() ->
+                        new NotFoundException(RefundErrorCode.REFUND_NOT_FOUND, "Refund " + refundId + " not found"));
+                if (r.getStatus() != RefundStatus.PENDING_APPROVAL) {
+                    throw notPendingApproval(r);
+                }
+                r.recordFailure("REJECTED", reason);
+                transitions.apply(r, RefundStatus.FAILED, "rejected by operations: " + reason, "ops-rejection");
+                return refunds.saveAndFlush(r);
+            });
+        } catch (OptimisticLockingFailureException e) {
+            throw notPendingApproval(refunds.findById(refundId).orElseThrow());
+        }
+    }
+
+    private static BusinessException notPendingApproval(Refund r) {
+        return new BusinessException(RefundErrorCode.REFUND_NOT_PENDING_APPROVAL,
+                "Refund " + r.getId() + " is " + r.getStatus() + ", not waiting for approval.");
+    }
 
     private Refund reserveAndCreate(CreateRefundCommand c, String key, String hash) {
         Instant now = clock.instant();

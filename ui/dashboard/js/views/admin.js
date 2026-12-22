@@ -2,7 +2,7 @@
 import { api, get } from '../api.js';
 import {
   h, clear, money, dateTime, relative, shortId, humanize, badge, button, spinner, errorBox, table, pager, select,
-  fields, card, stat, toast, drawer, confirmDialog, emptyState,
+  fields, card, stat, timeline, toast, drawer, confirmDialog, formDialog, emptyState,
 } from '../ui.js';
 import { navigate, pageHeader } from '../router.js';
 
@@ -187,6 +187,93 @@ function opsNotificationDrawer(id, onChange) {
         { label: 'Error', value: (a) => a.error || '—' },
         { label: 'At', value: (a) => dateTime(a.attemptedAt) },
       ], n.attemptLog) : emptyState('Not attempted yet.'));
+  });
+}
+
+// ============================================================ Refunds
+const REFUND_STATUSES = ['PENDING_APPROVAL', 'CREATED', 'PROCESSING', 'UNKNOWN', 'COMPLETED', 'FAILED'];
+
+function approveRefund(r, onDone) {
+  confirmDialog('Approve refund',
+    `Send a refund of ${money(r.amount)} to the patient? It goes to the provider immediately and cannot be recalled.`,
+    async () => {
+      const { data } = await api(`/api/v1/admin/refunds/${r.id}/approve`, { method: 'POST' });
+      toast(`Refund approved: ${humanize(data.status)}`, data.status === 'FAILED' ? 'bad' : 'good');
+      onDone?.();
+    }, { confirmLabel: 'Approve refund' });
+}
+
+function rejectRefund(r, onDone) {
+  formDialog('Reject refund', [
+    { name: 'reason', label: 'Reason', type: 'textarea', required: true, maxlength: 255,
+      hint: 'The hospital sees this as the refund\'s failure reason.' },
+  ], async (v) => {
+    await api(`/api/v1/admin/refunds/${r.id}/reject`, { method: 'POST', body: { reason: v.reason } });
+    toast('Refund rejected');
+    onDone?.();
+  }, { submitLabel: 'Reject refund', danger: true,
+    intro: `Reject the refund of ${money(r.amount)}? Nothing is sent to the patient, and the amount can be refunded again.` });
+}
+
+function approvalActions(r, onDone) {
+  return h('span', { class: 'actions' },
+    button('Approve', (e) => { e.stopPropagation(); approveRefund(r, onDone); }, { variant: 'primary' }),
+    button('Reject', (e) => { e.stopPropagation(); rejectRefund(r, onDone); }, { variant: 'danger' }));
+}
+
+export async function refunds(main, params) {
+  const state = { status: params.has('status') ? params.get('status') : 'PENDING_APPROVAL',
+    merchantId: params.get('merchantId') || '', page: 0 };
+  const results = h('div');
+  const reload = async () => {
+    clear(results, spinner());
+    try {
+      const data = await get('/api/v1/admin/refunds', { status: state.status, merchantId: state.merchantId,
+        page: state.page, size: 20 });
+      clear(results, table([
+        { label: 'Created', value: (r) => h('span', { title: dateTime(r.createdAt) }, relative(r.createdAt)) },
+        { label: 'Amount', value: (r) => money(r.amount), class: 'num' },
+        { label: 'Status', value: (r) => badge(r.status) },
+        { label: 'Hospital', value: (r) => h('a', { href: `#/merchants?id=${r.merchantId}` }, h('code', {}, shortId(r.merchantId))) },
+        { label: 'Payment', value: (r) => h('code', {}, shortId(r.paymentId)) },
+        { label: 'Reason', value: (r) => h('span', { class: 'clip', title: r.reason || '' }, r.reason || '—') },
+        { label: '', value: (r) => (r.status === 'PENDING_APPROVAL' ? approvalActions(r, reload) : '') },
+      ], data.content, { onRowClick: (r) => opsRefundDrawer(r.id, reload),
+        empty: state.status === 'PENDING_APPROVAL' ? 'No refunds are waiting for approval.' : 'No refunds match.' }),
+      pager(data.page, (p) => { state.page = p; reload(); }));
+    } catch (e) { clear(results, errorBox(e)); }
+  };
+  const set = (k) => (v) => { state[k] = v; state.page = 0; reload(); };
+  clear(main, pageHeader('Refunds', 'Refunds across all hospitals. Those at or above a hospital\'s approval threshold wait here until approved.'),
+    h('div', { class: 'toolbar' },
+      select('status', [['', 'All statuses'], ...REFUND_STATUSES.map((s) => [s, humanize(s)])], state.status, set('status'), 'Status'),
+      state.merchantId && h('span', { class: 'chip' }, `Hospital ${shortId(state.merchantId)}`,
+        button('×', () => navigate('refunds'), { variant: 'ghost', title: 'Clear filter' }))),
+    results);
+  await reload();
+}
+
+function opsRefundDrawer(id, onChange) {
+  drawer('Refund', async (ctx) => {
+    const r = await get(`/api/v1/admin/refunds/${id}`);
+    return h('div', { class: 'stack' },
+      h('div', { class: 'detail-hero' }, h('p', { class: 'hero-amount' }, money(r.amount)), badge(r.status)),
+      r.status === 'PENDING_APPROVAL' && [
+        h('div', { class: 'alert alert-warn' }, 'This refund is at or above the hospital\'s approval threshold. '
+          + 'It has not been sent to the patient.'),
+        approvalActions(r, () => { ctx.refresh(); onChange?.(); })],
+      fields([
+        ['Refund ID', h('code', {}, r.id)],
+        ['Hospital', h('a', { href: `#/merchants?id=${r.merchantId}`, onClick: () => ctx.close() }, r.merchantId)],
+        ['Payment', h('code', {}, r.paymentId)],
+        ['Reason', r.reason],
+        ['Provider reference', r.providerRefundId],
+        r.failureReason && ['Failure', `${r.failureReason}${r.failureCode ? ` (${r.failureCode})` : ''}`],
+        ['Created', dateTime(r.createdAt)],
+        ['Completed', r.completedAt ? dateTime(r.completedAt) : null],
+      ]),
+      h('h3', {}, 'Status history'),
+      timeline((r.statusHistory || []).map((c) => ({ status: c.to, at: c.at, text: c.reason }))));
   });
 }
 

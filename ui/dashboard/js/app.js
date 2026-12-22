@@ -21,6 +21,7 @@ const NAV = {
   OPS: [
     ['overview', 'Overview', admin.overview],
     ['merchants', 'Hospitals', admin.merchants],
+    ['refunds', 'Refunds', admin.refunds],
     ['notifications', 'Notifications', admin.notifications],
     ['reconciliation', 'Reconciliation', reconciliation],
     ['ledger', 'Ledger', admin.ledger],

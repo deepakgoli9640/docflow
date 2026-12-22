@@ -175,7 +175,7 @@ spring:
             - id: refund-api
               uri: ${HPG_REFUND_SERVICE_URI:http://localhost:8083}
               predicates:
-                - Path=/api/v1/refunds,/api/v1/refunds/**
+                - Path=/api/v1/refunds,/api/v1/refunds/**,/api/v1/admin/refunds,/api/v1/admin/refunds/**
               filters:
                 - name: RequestSize
                   args:
