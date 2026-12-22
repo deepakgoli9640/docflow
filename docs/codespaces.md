@@ -14,6 +14,10 @@ To run the same setup on your own computer with VS Code Dev Containers, see [dev
 
 Every later start only runs `start.sh` (1–3 minutes): the build is kept.
 
+Tracing is on from the start: `start.sh` also starts Jaeger, Grafana, Prometheus and the OpenTelemetry Collector
+(about 1 GB more), and the dashboard shows **View trace ↗** after each action. To leave them out:
+`HPG_OBS=0 bash .devcontainer/start.sh`.
+
 ## Open it
 
 The **Ports** tab lists everything. Click the globe icon to open one in your browser:
@@ -23,7 +27,8 @@ The **Ports** tab lists everything. Click the globe icon to open one in your bro
 | 8090 | Dashboard |
 | 8080 | API gateway |
 | 8025 | Mailpit: the emails patients receive |
-| 3000 | Grafana (only if you start the `obs` profile) |
+| 3000 | Grafana |
+| 16686 | Jaeger: every step of each request ([Trace a click](#trace-a-click-every-step-it-runs)) |
 
 Demo sign-in details (hospital API key, operations secret): `cat .devcontainer/.state/seed-output.txt`
 
@@ -69,6 +74,84 @@ In the terminal instead: `docker compose -f deploy/docker-compose.yml exec postg
 | Service logs | `docker compose -f deploy/docker-compose.yml logs -f payment-service` |
 | Fresh database | `docker compose -f deploy/docker-compose.yml --profile '*' down -v && rm -rf .devcontainer/.state && bash .devcontainer/start.sh` |
 | Tests | `./mvnw verify` (uses Docker; takes a while on 4 cores) |
+| Paid payments to try refunds on | `./scripts/make-refundable-payment.sh` (prints `PAYMENT_ID=…`; `--count 10` for ten; amount optional, e.g. `1500.00`) |
+| See every service, method and line a click runs | `./scripts/record-click.sh up`, then `start` / click / `stop` ([inspect-a-click.md](inspect-a-click.md)) |
+| See every step of a click in Jaeger | Click **View trace ↗** in the dashboard after an action; for each Java method too: `./scripts/record-click.sh up` ([below](#trace-a-click-every-step-it-runs)) |
+
+## Trace a click (every step it runs)
+
+Click something in the dashboard and see every step it ran in Jaeger: each service, each method, each SQL
+statement and each Kafka message, with timings. Run the commands in the terminal (**Ctrl+`**).
+
+**1. Update and rebuild** (only after `git pull` brought new code):
+
+```bash
+cd /workspaces/docflow
+git pull
+bash .devcontainer/start.sh --rebuild
+```
+
+**2. Turn on method steps.** The codespace already runs Jaeger, so every action is traced (HTTP, SQL, Kafka).
+To also see each Java method (`RefundController.create` → `RefundService.create` → …), start inspect mode:
+
+```bash
+./scripts/record-click.sh up
+```
+
+It keeps tracing on because Jaeger is running (`OBS=1` forces it). If the codespace has just opened, it may say
+*waiting for it*: it waits for the codespace's own start (`start.sh`) to finish first.
+
+**3. Make a payment you can refund** (copy the `PAYMENT_ID=…` it prints):
+
+```bash
+./scripts/make-refundable-payment.sh
+```
+
+**4. Open the dashboard and Jaeger.** `./scripts/record-click.sh up` prints both links at the end (Ctrl+click
+to open), and warns if Jaeger is not answering. To print them again:
+
+```bash
+echo "Dashboard: https://${CODESPACE_NAME}-8090.${GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN}"
+echo "Jaeger:    https://${CODESPACE_NAME}-16686.${GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN}"
+```
+
+Or use the **Ports** tab: the globe icon on **8090** and on **16686**. If **16686** is not listed (codespaces
+created before tracing was added), click **Add Port** and type `16686`.
+
+**5. Do the click.** Sign in to the dashboard with the hospital key (`cat .devcontainer/.state/seed-output.txt`),
+then **Refunds → New refund**: paste the payment ID, amount `200.00`, a reason, submit.
+
+**6. See every step.** A bar appears bottom left: `Last action  POST /api/v1/refunds  201  View trace ↗`. Click
+**View trace ↗**: your codespace's Jaeger (`…-16686.app.github.dev`) opens in a new tab with the whole tree:
+
+```
+dashboard  click "Refund"                    ← the click in the browser
+  dashboard  POST /api/v1/refunds            ← which frontend code called it (hospital.js:272 ← ui.js:230)
+    api-gateway → refund-service  POST /api/v1/refunds
+      RefundController.create
+        RefundService.create
+          IdempotencyService.findReplay → IdempotencyStore.find → SQL
+          RefundablePaymentStore.find / reserve → SQL
+          RefundTransitions.created → SQL
+            notification-service, transaction-service: Kafka consumers …
+          RefundProcessor.submit → RefundTransitions.apply → … reconciliation-service
+```
+
+- *Trace not found*: wait about 5 seconds and reload (spans are sent in batches).
+- GitHub asks you to sign in or continue: accept; the ports are private to you.
+- Names cut short: drag the divider next to **Service & Operation** to the right.
+- Click any step for details: class and method, SQL (with `?`, never values), errors in red.
+
+Any action works (payments, captures, settings…), not only refunds; page loads (GETs) do not show the bar. To
+trace more, repeat steps 3, 5 and 6.
+
+**7. Finish** (back to normal services: no method steps; Jaeger and View trace stay on):
+
+```bash
+./scripts/record-click.sh down
+```
+
+More (which lines ran, stepping in the debugger, what does not appear as a step): [inspect-a-click.md](inspect-a-click.md).
 
 ## Claude Code
 

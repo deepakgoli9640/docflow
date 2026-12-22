@@ -1,0 +1,54 @@
+# Optional add-on: see exactly what a click does inside the services (docs/inspect-a-click.md).
+#   ./scripts/record-click.sh up      starts the stack with this file; record-click.sh down goes back to normal.
+#
+# Every service gets two extra things, without any code or image change (Java reads JAVA_TOOL_OPTIONS):
+#   - the JaCoCo agent, recording which lines of com.hpg.* code run; record-click.sh resets and collects it
+#     through a local port (6080-6086);
+#   - a Java debug port (5080-5086) for VS Code's "Attach to <service>" configurations (.vscode/launch.json);
+#   - one trace span per HPG method call (hpg.tracing.method-spans.enabled), so with OBS=1 Jaeger shows the click
+#     as a call tree: RefundController.create > RefundService.create > IdempotencyStore.reserve > its SQL ...
+# Both are published on 127.0.0.1 only. The debug port binds 0.0.0.0 inside the container: "*" would try IPv6,
+# which Docker containers often lack (the JVM then refuses to start). For local use; never in production.
+x-inspect: &inspect
+  volumes:
+    - ./inspect/lib/jacocoagent.jar:/opt/inspect/jacocoagent.jar:ro
+  environment:
+    # The images' own options first (services/*/Dockerfile: memory, UTC timezone), then the two agents. Setting the
+    # variable here replaces the image's value, so they must be repeated; record-click.sh up checks they match.
+    JAVA_TOOL_OPTIONS: &inspect-java-options >-
+      -XX:+UseSerialGC -XX:MaxRAMPercentage=60 -Xss512k -XX:TieredStopAtLevel=1 -Duser.timezone=UTC
+      -javaagent:/opt/inspect/jacocoagent.jar=output=tcpserver,address=*,port=6300,includes=com.hpg.*
+      -agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=0.0.0.0:5005
+    # hpg.tracing.method-spans.enabled (Spring's env-variable form drops the dash). The gateway is reactive and
+    # ignores it.
+    HPG_TRACING_METHODSPANS_ENABLED: "true"
+
+services:
+  api-gateway:
+    <<: *inspect
+    # (YAML merges shallowly, so the gateway repeats JAVA_TOOL_OPTIONS next to its own variables.)
+    environment:
+      JAVA_TOOL_OPTIONS: *inspect-java-options
+      # While you pause a service in the debugger, the gateway would answer 504 after 10-12 s (the work still
+      # completes). Here only, it waits up to 10 minutes instead.
+      SPRING_CLOUD_GATEWAY_SERVER_WEBFLUX_HTTPCLIENT_RESPONSETIMEOUT: 10m
+      RESILIENCE4J_TIMELIMITER_CONFIGS_DEFAULT_TIMEOUTDURATION: 10m
+    ports: ["127.0.0.1:6080:6300", "127.0.0.1:5080:5005"]
+  merchant-service:
+    <<: *inspect
+    ports: ["127.0.0.1:6081:6300", "127.0.0.1:5081:5005"]
+  payment-service:
+    <<: *inspect
+    ports: ["127.0.0.1:6082:6300", "127.0.0.1:5082:5005"]
+  refund-service:
+    <<: *inspect
+    ports: ["127.0.0.1:6083:6300", "127.0.0.1:5083:5005"]
+  transaction-service:
+    <<: *inspect
+    ports: ["127.0.0.1:6084:6300", "127.0.0.1:5084:5005"]
+  notification-service:
+    <<: *inspect
+    ports: ["127.0.0.1:6085:6300", "127.0.0.1:5085:5005"]
+  reconciliation-service:
+    <<: *inspect
+    ports: ["127.0.0.1:6086:6300", "127.0.0.1:5086:5005"]

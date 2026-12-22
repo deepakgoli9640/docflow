@@ -6,7 +6,9 @@ ENV GATEWAY_URL=http://api-gateway:8080 \
     OIDC_CLIENT_ID=hpg-dashboard \
     OIDC_UPSTREAM=http://keycloak:8080 \
     NGINX_RESOLVER=127.0.0.11 \
-    GATEWAY_HOST_HEADER='$host'
+    GATEWAY_HOST_HEADER='$host' \
+    TRACE_LINKS=false \
+    OTEL_UPSTREAM=http://otel-collector:4318
 COPY nginx/default.conf.template /etc/nginx/templates/default.conf.template
 COPY index.html favicon.svg /usr/share/nginx/html/
 COPY css /usr/share/nginx/html/css

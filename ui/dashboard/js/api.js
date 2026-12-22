@@ -2,6 +2,7 @@
 // to the API gateway, so the browser never needs CORS and the gateway enforces every rule as usual.
 
 import { beginLogin, completeLogin, endSession, refresh as oidcRefresh } from './oidc.js';
+import { tracedFetch } from './trace.js';
 
 const TOKEN_KEY = 'hpg.session';
 
@@ -163,11 +164,12 @@ export async function api(path, opts = {}) {
   const headers = { 'Authorization': `Bearer ${token}`, 'Accept': 'application/json' };
   if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
   if (opts.idempotencyKey) headers['Idempotency-Key'] = opts.idempotencyKey;
-  const res = await fetch(url, {
-    method: opts.method || 'GET',
-    headers,
+  const method = opts.method || 'GET';
+  const res = await tracedFetch(method, url.pathname, (trace) => fetch(url, {
+    method,
+    headers: { ...headers, ...trace },
     body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
-  });
+  }));
   const text = await res.text();
   let data = null;
   if (text) {
@@ -187,7 +189,8 @@ export async function upload(path, formData, query) {
   const token = await ensureToken();
   const url = new URL(path, location.origin);
   for (const [k, v] of Object.entries(query || {})) url.searchParams.set(k, v);
-  const res = await fetch(url, { method: 'POST', headers: { 'Authorization': `Bearer ${token}`, 'Accept': 'application/json' }, body: formData });
+  const res = await tracedFetch('POST', url.pathname, (trace) => fetch(url,
+    { method: 'POST', headers: { 'Authorization': `Bearer ${token}`, 'Accept': 'application/json', ...trace }, body: formData }));
   const text = await res.text();
   let data = null;
   try { data = text ? JSON.parse(text) : null; } catch { data = { detail: text.slice(0, 200) }; }
@@ -201,7 +204,8 @@ export async function download(path, query, accept, filename) {
   const token = await ensureToken();
   const url = new URL(path, location.origin);
   for (const [k, v] of Object.entries(query || {})) url.searchParams.set(k, v);
-  const res = await fetch(url, { headers: { 'Authorization': `Bearer ${token}`, 'Accept': accept } });
+  const res = await tracedFetch('GET', url.pathname, (trace) => fetch(url,
+    { headers: { 'Authorization': `Bearer ${token}`, 'Accept': accept, ...trace } }));
   if (!res.ok) {
     let problem = {};
     try { problem = await res.json(); } catch { /* not JSON */ }

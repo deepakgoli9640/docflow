@@ -6,7 +6,7 @@
 #   ... --profile refund --profile transactions --profile notify                     # + the other services
 #   ... --profile recon                                                              # reconciliation-service
 #   ... --profile dashboard                                                          # web dashboard on :8090
-#   HPG_TRACE_EXPORT=true ... --profile obs                                          # Prometheus, Grafana, Jaeger
+#   HPG_TRACE_EXPORT=true ... --profile obs                # Prometheus, Grafana, OpenTelemetry Collector, Jaeger
 #
 # Prerequisites:  ./scripts/init-env.sh   and   ./mvnw -DskipTests package
 
@@ -95,7 +95,7 @@ services:
     restart: unless-stopped
     environment:
       SPRING_PROFILES_ACTIVE: docker
-      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://jaeger:4318/v1/traces
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://otel-collector:4318/v1/traces
       HPG_TRACE_EXPORT: ${HPG_TRACE_EXPORT:-false}   # true with --profile obs
       MERCHANT_DB_HOST: postgres
       HPG_TOKEN_ISSUER: http://merchant-service:8081
@@ -125,7 +125,7 @@ services:
     restart: unless-stopped
     environment:
       SPRING_PROFILES_ACTIVE: docker
-      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://jaeger:4318/v1/traces
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://otel-collector:4318/v1/traces
       HPG_TRACE_EXPORT: ${HPG_TRACE_EXPORT:-false}   # true with --profile obs
       PAYMENT_DB_HOST: postgres
       HPG_MERCHANT_SERVICE_URI: http://merchant-service:8081
@@ -157,7 +157,7 @@ services:
     restart: unless-stopped
     environment:
       SPRING_PROFILES_ACTIVE: docker
-      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://jaeger:4318/v1/traces
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://otel-collector:4318/v1/traces
       HPG_TRACE_EXPORT: ${HPG_TRACE_EXPORT:-false}   # true with --profile obs
       REFUND_DB_HOST: postgres
       HPG_MERCHANT_SERVICE_URI: http://merchant-service:8081
@@ -188,7 +188,7 @@ services:
     restart: unless-stopped
     environment:
       SPRING_PROFILES_ACTIVE: docker
-      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://jaeger:4318/v1/traces
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://otel-collector:4318/v1/traces
       HPG_TRACE_EXPORT: ${HPG_TRACE_EXPORT:-false}   # true with --profile obs
       TRANSACTION_DB_HOST: postgres
       HPG_MERCHANT_SERVICE_URI: http://merchant-service:8081
@@ -219,7 +219,7 @@ services:
     restart: unless-stopped
     environment:
       SPRING_PROFILES_ACTIVE: docker
-      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://jaeger:4318/v1/traces
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://otel-collector:4318/v1/traces
       HPG_TRACE_EXPORT: ${HPG_TRACE_EXPORT:-false}   # true with --profile obs
       NOTIFICATION_DB_HOST: postgres
       HPG_MERCHANT_SERVICE_URI: http://merchant-service:8081
@@ -254,7 +254,7 @@ services:
     restart: unless-stopped
     environment:
       SPRING_PROFILES_ACTIVE: docker
-      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://jaeger:4318/v1/traces
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://otel-collector:4318/v1/traces
       HPG_TRACE_EXPORT: ${HPG_TRACE_EXPORT:-false}   # true with --profile obs
       RECON_DB_HOST: postgres
       HPG_MERCHANT_SERVICE_URI: http://merchant-service:8081
@@ -287,7 +287,7 @@ services:
     restart: unless-stopped
     environment:
       SPRING_PROFILES_ACTIVE: docker
-      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://jaeger:4318/v1/traces
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://otel-collector:4318/v1/traces
       HPG_TRACE_EXPORT: ${HPG_TRACE_EXPORT:-false}   # true with --profile obs
       REDIS_HOST: redis
       KAFKA_BOOTSTRAP_SERVERS: kafka:19092   # merchant snapshots feed the suspended-merchant deny-list
@@ -324,6 +324,7 @@ services:
     restart: unless-stopped
     environment:
       GATEWAY_URL: http://api-gateway:8080
+      TRACE_LINKS: ${HPG_TRACE_EXPORT:-false}   # "View trace" links to Jaeger after each action (js/trace.js)
     ports:
       - "127.0.0.1:8090:8090"   # hospital and operations dashboard
     depends_on:
@@ -360,13 +361,24 @@ services:
     mem_limit: 768m
 
   # --- observability (profile "obs"): docs/10-observability.md ------------------------------------
+  # Services send spans here (OTLP/HTTP 4318); it batches them and forwards them to Jaeger (deploy/otel-collector).
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.111.0
+    profiles: [obs]
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes:
+      - ./otel-collector/config.yaml:/etc/otelcol/config.yaml:ro
+    depends_on: [jaeger]
+    restart: unless-stopped
+    mem_limit: 192m
+
   jaeger:
     image: jaegertracing/all-in-one:1.62.0
     profiles: [obs]
     environment:
       COLLECTOR_OTLP_ENABLED: "true"
     ports:
-      - "127.0.0.1:16686:16686"   # Jaeger UI; services send spans to jaeger:4318 (OTLP/HTTP) inside the network
+      - "127.0.0.1:16686:16686"   # Jaeger UI; it receives spans from otel-collector (OTLP/gRPC 4317)
     mem_limit: 256m
 
   prometheus:

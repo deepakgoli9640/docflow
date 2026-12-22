@@ -58,6 +58,12 @@
 
     <dependencyManagement>
         <dependencies>
+            <!-- JDBC spans for Micrometer Observation; the 1.5.x line targets Spring Boot 3.5. -->
+            <dependency>
+                <groupId>net.ttddyy.observation</groupId>
+                <artifactId>datasource-micrometer-spring-boot</artifactId>
+                <version>1.5.1</version>
+            </dependency>
             <dependency>
                 <groupId>org.springframework.cloud</groupId>
                 <artifactId>spring-cloud-dependencies</artifactId>

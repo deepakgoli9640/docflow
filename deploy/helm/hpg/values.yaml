@@ -30,8 +30,9 @@ redis:
 
 tracing:
   export: false
-  endpoint: http://otel-collector.monitoring:4318/v1/traces
+  endpoint: http://otel-collector.monitoring:4318/v1/traces   # an OpenTelemetry Collector (deploy/otel-collector)
   sampling: "0.1"
+  environment: production               # OpenTelemetry resource attribute deployment.environment.name
 
 # Single sign-on for dashboard users (deploy/k8s/infra/keycloak.yaml). The services trust this issuer next to
 # merchant-service, for people only (roles MERCHANT with a hospital, or OPS; never SERVICE).

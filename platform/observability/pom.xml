@@ -13,8 +13,8 @@
     <name>HPG :: Platform :: Observability</name>
     <description>
         One dependency gives every service the same observability (docs/10-observability.md): OpenTelemetry
-        tracing exported over OTLP (Jaeger), HTTP latency SLO buckets, Kafka listener tracing, and a PII
-        masking safety net on structured (JSON) logs.
+        tracing exported over OTLP (OpenTelemetry Collector, then Jaeger), HTTP latency SLO buckets, Kafka
+        listener tracing, trace noise filters, and a PII masking safety net on structured (JSON) logs.
     </description>
 
     <dependencies>
@@ -34,10 +34,39 @@
             <groupId>io.opentelemetry</groupId>
             <artifactId>opentelemetry-exporter-otlp</artifactId>
         </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-autoconfigure</artifactId>
+        </dependency>
+        <!-- Method spans in inspect mode (MethodSpans): plain Spring AOP proxies, no AspectJ weaver. -->
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-aop</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-core</artifactId>
+        </dependency>
+        <!-- For the actuator filters; every web service has these already, so optional here. -->
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-web</artifactId>
+            <optional>true</optional>
+        </dependency>
+        <dependency>
+            <groupId>jakarta.servlet</groupId>
+            <artifactId>jakarta.servlet-api</artifactId>
+            <optional>true</optional>
+        </dependency>
 
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-observation-test</artifactId>
             <scope>test</scope>
         </dependency>
     </dependencies>

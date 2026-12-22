@@ -1,0 +1,56 @@
+// Debug a running service line by line (docs/inspect-a-click.md). Start HPG with ./scripts/record-click.sh up,
+// set a breakpoint, pick "Attach to <service>" in Run and Debug, then click the button in the dashboard.
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "type": "java",
+      "name": "Attach to api-gateway",
+      "request": "attach",
+      "hostName": "localhost",
+      "port": 5080
+    },
+    {
+      "type": "java",
+      "name": "Attach to merchant-service",
+      "request": "attach",
+      "hostName": "localhost",
+      "port": 5081
+    },
+    {
+      "type": "java",
+      "name": "Attach to payment-service",
+      "request": "attach",
+      "hostName": "localhost",
+      "port": 5082
+    },
+    {
+      "type": "java",
+      "name": "Attach to refund-service",
+      "request": "attach",
+      "hostName": "localhost",
+      "port": 5083
+    },
+    {
+      "type": "java",
+      "name": "Attach to transaction-service",
+      "request": "attach",
+      "hostName": "localhost",
+      "port": 5084
+    },
+    {
+      "type": "java",
+      "name": "Attach to notification-service",
+      "request": "attach",
+      "hostName": "localhost",
+      "port": 5085
+    },
+    {
+      "type": "java",
+      "name": "Attach to reconciliation-service",
+      "request": "attach",
+      "hostName": "localhost",
+      "port": 5086
+    }
+  ]
+}

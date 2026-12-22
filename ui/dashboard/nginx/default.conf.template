@@ -40,12 +40,27 @@ server {
         add_header X-Content-Type-Options nosniff always;
     }
 
-    # Single sign-on settings for the browser (js/oidc.js). The app hides SSO if the provider is unreachable.
+    # Browser settings: single sign-on (js/oidc.js; hidden if the provider is unreachable) and whether to show
+    # "View trace" links to Jaeger (js/trace.js; TRACE_LINKS, from HPG_TRACE_EXPORT in Compose).
     location = /config.json {
         default_type application/json;
         add_header Cache-Control "no-store" always;
         add_header X-Content-Type-Options nosniff always;
-        return 200 '{"oidc":{"authority":"${OIDC_AUTHORITY}","clientId":"${OIDC_CLIENT_ID}"}}';
+        return 200 '{"oidc":{"authority":"${OIDC_AUTHORITY}","clientId":"${OIDC_CLIENT_ID}"},"traceLinks":"${TRACE_LINKS}"}';
+    }
+
+    # The browser's own trace spans (js/trace.js: the click and each API call), forwarded to the OpenTelemetry
+    # Collector, so a trace in Jaeger starts at the click. Only while "View trace" is on (TRACE_LINKS=true);
+    # otherwise 404, so production never exposes the collector. Resolved per request: no collector, no startup error.
+    location = /otlp/v1/traces {
+        set $trace_links "${TRACE_LINKS}";
+        if ($trace_links != "true") { return 404; }
+        if ($request_method != POST) { return 405; }
+        client_max_body_size 64k;
+        set $otel ${OTEL_UPSTREAM};
+        proxy_pass $otel/v1/traces;
+        proxy_set_header Host $proxy_host;
+        add_header X-Content-Type-Options nosniff always;
     }
 
     # The identity provider (Keycloak) under the same origin, so login, token and logout need no CORS and the

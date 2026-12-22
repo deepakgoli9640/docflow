@@ -30,7 +30,8 @@ build/
 !**/src/test/**/build/
 
 ### VS Code ###
-.vscode/
+.vscode/*
+!.vscode/launch.json
 
 ### Local secrets (never commit) ###
 deploy/env/.env
@@ -41,3 +42,6 @@ postman/out/
 
 # Codespaces state (demo data marker, seed output with sign-in details)
 .devcontainer/.state/
+
+# JaCoCo agent and command line tool for scripts/record-click.sh (downloaded on first use)
+deploy/inspect/

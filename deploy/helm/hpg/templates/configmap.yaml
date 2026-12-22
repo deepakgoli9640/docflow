@@ -17,6 +17,7 @@ data:
   HPG_MERCHANT_SERVICE_URI: {{ printf "http://%s:8081" (include "hpg.component" (dict "root" $root "name" "merchant-service")) | quote }}
   HPG_TRACE_EXPORT: {{ .Values.tracing.export | quote }}
   HPG_TRACE_SAMPLING: {{ .Values.tracing.sampling | quote }}
+  HPG_ENVIRONMENT: {{ .Values.tracing.environment | quote }}
   OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: {{ .Values.tracing.endpoint | quote }}
   {{- if .Values.oidc.enabled }}
   HPG_OIDC_ISSUER: {{ .Values.oidc.issuer | quote }}
