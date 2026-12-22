@@ -40,7 +40,7 @@ class CorrelationIdSpanTagFilterTest {
         TestObservationRegistry registry = TestObservationRegistry.create();
         MockHttpServletResponse response = call(registry, "bad value\nwith newline");
         String generated = response.getHeader("X-Correlation-Id");
-        assertThat(generated).isNotBlank().doesNotContain("bad");
+        assertThat(generated).isNotBlank().doesNotContain("value").doesNotContain("\n");   // not "bad": a random UUID can contain it
         TestObservationRegistryAssert.assertThat(registry)
                 .hasObservationWithNameEqualTo("http.server.requests").that()
                 .hasHighCardinalityKeyValue("correlation.id", generated);
