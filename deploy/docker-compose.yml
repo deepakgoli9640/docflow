@@ -132,7 +132,6 @@ services:
       HPG_TOKEN_ISSUER: http://merchant-service:8081
       HPG_OIDC_ISSUER: http://localhost:8090/auth/realms/hpg     # dashboard SSO (profile "auth")
       HPG_OIDC_JWK_SET_URI: http://keycloak:8080/auth/realms/hpg/protocol/openid-connect/certs
-      HPG_CHECKOUT_BASE_URL: http://localhost:8080/checkout
       KAFKA_BOOTSTRAP_SERVERS: kafka:19092
     ports:
       - "127.0.0.1:8082:8082"   # debugging only; clients and patients go through the gateway
