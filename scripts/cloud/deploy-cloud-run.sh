@@ -134,7 +134,7 @@ build_images() {
   {
     echo "steps:"
     echo "- id: jars"
-    echo "  name: maven:3.9.9-eclipse-temurin-25"
+    echo "  name: maven:3.9.11-eclipse-temurin-25"
     echo "  entrypoint: mvn"
     echo "  args: ['-B', '-ntp', '-DskipTests', 'package']"
     for entry in "${SERVICES[@]}"; do
