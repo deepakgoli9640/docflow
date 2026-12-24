@@ -110,6 +110,19 @@ then run `wsl --shutdown` and start Docker Desktop again (this limit suits the l
 To try the other services, run their tests one module at a time (`mvnw.cmd -pl services/refund-service -am verify`)
 or use a cloud machine (GitHub Codespaces, or the public demo server below).
 
+### Share it on the internet from your PC
+
+With the project running, double-click **`share-hpg.bat`**. It installs
+[cloudflared](https://github.com/cloudflare/cloudflared) with winget the first time, opens a free Cloudflare quick
+tunnel to the dashboard and prints a public `https://<random-words>.trycloudflare.com` address. No Cloudflare
+account, domain or router change is needed. Patient payment links (`checkoutUrl`) point at that address, so they
+also open on a phone. Only the dashboard is shared; it forwards `/api`, `/oauth2` and `/checkout` to the gateway,
+and Postgres, Kafka, Mailpit and the services stay private. Payments stay simulated.
+
+The address works while the PC is on and the project is running, and closing the window doesn't stop it. It is a new
+address each time you share. Double-click **`unshare-hpg.bat`** to stop sharing; `stop-hpg.bat` stops it too.
+Quick tunnels are meant for demos and testing; for a permanent address use the public demo server below.
+
 ## GitHub Codespaces
 
 Open a codespace on this repository (**Code → Codespaces**, 4-core machine): it installs everything, builds the

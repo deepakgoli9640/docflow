@@ -35,6 +35,7 @@ build/
 
 ### Local secrets (never commit) ###
 deploy/env/.env
+deploy/env/.tunnel.pid
 *.pem
 
 # Postman files with local secrets (import-postman.bat)
