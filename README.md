@@ -143,6 +143,9 @@ more for Docker): [docs/dev-containers.md](docs/dev-containers.md).
 
 **Databases:** double-click `open-db.bat` to open any service's database in psql or pgAdmin (works with
 `start-hpg.bat` and with the dev container).
+For DBeaver, double-click `open-dbeaver.bat` (or run `./scripts/open-dbeaver.sh` on Linux, macOS or Git Bash) and
+pick a database or all six. Each opens connected, with an SQL editor, as the `postgres` superuser, under an **HPG**
+folder. The connections are temporary, so running it again never creates duplicates.
 
 ## Public demo server (cloud)
 
