@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head('Patients')}"></head>
+<body>
+<th:block th:replace="~{layout :: top('patients')}"></th:block>
+<main>
+  <h1>Patients</h1>
+  <p class="sub">Front office. Every patient is registered once and keeps one UHID (Unique Health ID) for every visit and admission.</p>
+  <div class="grid two">
+    <section class="card">
+      <h2>Register a new patient</h2>
+      <form th:action="@{/patients}" th:object="${newPatient}" method="post">
+        <label for="name">Full name</label>
+        <input id="name" type="text" th:field="*{name}" required>
+        <div class="field-error" th:if="${#fields.hasErrors('name')}" th:errors="*{name}"></div>
+        <div class="row">
+          <div><label for="gender">Gender</label>
+            <select id="gender" th:field="*{gender}">
+              <option value="FEMALE">Female</option><option value="MALE">Male</option><option value="OTHER">Other</option>
+            </select></div>
+          <div><label for="dob">Date of birth</label>
+            <input id="dob" type="date" th:field="*{dateOfBirth}">
+            <div class="field-error" th:if="${#fields.hasErrors('dateOfBirth')}" th:errors="*{dateOfBirth}"></div></div>
+        </div>
+        <label for="phone">Mobile</label>
+        <input id="phone" type="text" th:field="*{phone}" placeholder="+919800001234" required>
+        <div class="field-error" th:if="${#fields.hasErrors('phone')}" th:errors="*{phone}"></div>
+        <label for="email">Email</label>
+        <input id="email" type="email" th:field="*{email}" placeholder="patient@example.com">
+        <div class="hint">HPG emails payment links and receipts here (Mailpit locally).</div>
+        <div class="field-error" th:if="${#fields.hasErrors('email')}" th:errors="*{email}"></div>
+        <label for="address">Address</label>
+        <input id="address" type="text" th:field="*{address}">
+        <div class="actions"><button class="btn" type="submit">Register and give UHID</button></div>
+      </form>
+    </section>
+    <section class="card">
+      <h2>Find a patient</h2>
+      <form method="get" th:action="@{/patients}" class="actions" style="margin:0 0 10px">
+        <input type="text" name="q" th:value="${q}" placeholder="UHID, name or mobile" style="max-width:300px" aria-label="Search patients">
+        <button class="btn secondary small" type="submit">Search</button>
+      </form>
+      <table>
+        <thead><tr><th>UHID</th><th>Name</th><th>Mobile</th><th>Registered</th></tr></thead>
+        <tbody>
+        <tr th:if="${patients.isEmpty()}"><td colspan="4" class="muted">No patients found.</td></tr>
+        <tr th:each="p : ${patients}">
+          <td><a class="mono" th:href="@{/patients/{u}(u=${p.uhid})}" th:text="${p.uhid}">CH100001</a></td>
+          <td th:text="${p.name}">name</td>
+          <td class="mono" th:text="${p.phone}">phone</td>
+          <td class="muted" th:text="${@t.of(p.createdAt)}">time</td>
+        </tr>
+        </tbody>
+      </table>
+    </section>
+  </div>
+</main>
+</body>
+</html>

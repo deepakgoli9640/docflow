@@ -1,0 +1,377 @@
+package com.cityhospital.billing.his;
+
+import com.cityhospital.billing.bill.Bill;
+import com.cityhospital.billing.bill.BillRepository;
+import com.cityhospital.billing.bill.BillStatus;
+import com.cityhospital.billing.bill.Refund;
+import com.cityhospital.billing.hpg.ConnectionService;
+import com.cityhospital.billing.his.Model.Account;
+import com.cityhospital.billing.his.Model.Charge;
+import com.cityhospital.billing.his.Model.Encounter;
+import com.cityhospital.billing.his.Model.Invoice;
+import com.cityhospital.billing.his.Model.Patient;
+import com.cityhospital.billing.his.Model.Receipt;
+import com.cityhospital.billing.outbox.Dispatcher;
+import com.cityhospital.billing.webhook.SignatureVerifier;
+import com.github.tomakehurst.wiremock.WireMockServer;
+import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.test.context.support.WithMockUser;
+import org.springframework.test.web.servlet.MockMvc;
+import org.testcontainers.containers.PostgreSQLContainer;
+
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.List;
+import java.util.UUID;
+
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.post;
+import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
+import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * The hospital billing module end to end: registration, OP and IP billing, deposits, bed-days, discharge,
+ * counter and online money through a fake HPG (WireMock), on a real Postgres. The clock is moved by hand.
+ */
+@SpringBootTest(properties = {
+        "billing.scheduling-enabled=false",
+        "billing.read-timeout=1s",
+        "billing.dispatch.base-backoff=1ms",
+        "billing.dispatch.max-backoff=5ms",
+        "billing.data-dir=target/test-data",
+        "billing.public-url=http://billing.test"})
+@AutoConfigureMockMvc
+class HisFlowIT {
+
+    @ServiceConnection
+    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
+    static final WireMockServer HPG = new WireMockServer(wireMockConfig().dynamicPort());
+    static final String WEBHOOK_SECRET = "whsec_his";
+    static final ZoneId IST = ZoneId.of("Asia/Kolkata");
+
+    static {
+        POSTGRES.start();
+        HPG.start();
+    }
+
+    @AfterAll
+    static void stop() {
+        HPG.stop();
+    }
+
+    /** A clock the test moves forward (days in hospital). */
+    static final class MovableClock extends Clock {
+        private volatile Instant now = Instant.parse("2026-03-02T04:30:00Z"); // 10:00 IST
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneId.of("UTC");
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return Clock.fixed(now, zone);
+        }
+
+        @Override
+        public Instant instant() {
+            return now;
+        }
+
+        void advance(Duration d) {
+            now = now.plus(d);
+        }
+    }
+
+    @TestConfiguration
+    static class Clocks {
+        @Bean
+        @Primary
+        MovableClock movableClock() {
+            return new MovableClock();
+        }
+    }
+
+    @Autowired HisService his;
+    @Autowired HisRepository repo;
+    @Autowired BillRepository bills;
+    @Autowired Dispatcher dispatcher;
+    @Autowired ConnectionService connections;
+    @Autowired MovableClock clock;
+    @Autowired JdbcTemplate jdbc;
+    @Autowired MockMvc mvc;
+
+    @BeforeEach
+    void connect() {
+        HPG.resetAll();
+        HPG.stubFor(post(urlEqualTo("/oauth2/token")).willReturn(json(200,
+                "{\"access_token\":\"tok\",\"token_type\":\"Bearer\",\"expires_in\":900}")));
+        HPG.stubFor(get(urlEqualTo("/api/v1/merchants/me")).willReturn(json(200,
+                "{\"id\":\"" + UUID.randomUUID() + "\",\"legalName\":\"City Hospital Pvt Ltd\",\"status\":\"ACTIVE\"}")));
+        connections.save(HPG.baseUrl(), "hpgk_test", "secret", WEBHOOK_SECRET);
+        jdbc.update("UPDATE hpg_requests SET status = 'SUCCEEDED' WHERE status = 'PENDING'");
+    }
+
+    // ------------------------------------------------------------------ registration
+
+    @Test
+    void aPatientIsRegisteredOnceWithOneUhid() {
+        Patient p = his.register(patient("Kavya Reddy", "+919811110001"));
+        assertThat(p.uhid()).matches("CH\\d{6}");
+        assertThatThrownBy(() -> his.register(patient("kavya  reddy", "+919811110001")))
+                .hasMessageContaining("already registered as UHID " + p.uhid());
+        // Same phone, different person (a family member): allowed.
+        assertThat(his.register(patient("Ravi Reddy", "+919811110001")).uhid()).isNotEqualTo(p.uhid());
+    }
+
+    // ------------------------------------------------------------------ outpatient
+
+    @Test
+    void outpatientVisitIsBilledAndSettledPartlyAtTheCounterAndPartlyOnline() throws Exception {
+        Patient p = his.register(patient("Suresh Kumar", "+919811110002"));
+        Encounter op = his.openOpVisit(p.uhid(), "CONS-CARD", "Dr. Meera Iyer", "desk");
+        assertThat(codes(op)).containsExactly("REG-FEE", "CONS-CARD");
+
+        his.postCharge(op.encounterNo(), "CARD-ECG", BigDecimal.ONE, null, null, null, "desk");
+        Charge wrong = his.postCharge(op.encounterNo(), "CARD-ECHO", BigDecimal.ONE, null, null, null, "desk");
+        his.cancelCharge(op.encounterNo(), wrong.id(), "Ordered by mistake", "desk");
+        his.postCharge(op.encounterNo(), "LAB-LIPID", BigDecimal.ONE, null, null, null, "desk");
+
+        Invoice bill = his.opBill(op.encounterNo(), "desk");
+        // 200 registration + 1200 cardiology + 300 ECG + 650 lipid; the cancelled echo is not billed
+        assertThat(bill.gross()).isEqualByComparingTo("2350.00");
+        assertThat(bill.netPayable()).isEqualByComparingTo("2350.00");
+        assertThat(bill.invoiceNo()).startsWith("OPB-2026-");
+        assertThat(repo.lines(bill.id())).hasSize(4);
+        assertThatThrownBy(() -> his.postCharge(op.encounterNo(), "LAB-CBC", BigDecimal.ONE, null, null, null, "desk"))
+                .hasMessageContaining("charges are closed");
+
+        Receipt cash = his.collectAtCounter(op.encounterNo(), "PAYMENT", "CASH", new BigDecimal("350.00"), null, "desk");
+        assertThat(cash.receiptNo()).startsWith("RCT-2026-");
+
+        Bill link = linkAwaitingPayment(() -> his.requestOnline(op.encounterNo(), "BILL_PAYMENT",
+                new BigDecimal("2000.00"), "desk"));
+        assertThatThrownBy(() -> his.collectAtCounter(op.encounterNo(), "PAYMENT", "CASH", new BigDecimal("10.00"),
+                null, "desk")).hasMessageContaining("payment link for the rest is still open");
+
+        capture(link, 3);
+
+        List<Receipt> receipts = repo.receipts(op.id());
+        assertThat(receipts).extracting(Receipt::mode).containsExactly("CASH", "ONLINE");
+        assertThat(receipts.get(1).reference()).isEqualTo(link.hpgPaymentId().toString());
+        assertThat(repo.invoice(bill.id()).orElseThrow().status()).isEqualTo("SETTLED");
+        assertThat(repo.encounter(op.id()).orElseThrow().status()).isEqualTo("SETTLED");
+
+        // A second visit carries no registration fee.
+        Encounter again = his.openOpVisit(p.uhid(), "CONS-GM", "Dr. Meera Iyer", "desk");
+        assertThat(codes(again)).containsExactly("CONS-GM");
+    }
+
+    @Test
+    void theSamePaymentReportedTwiceGivesOneReceipt() throws Exception {
+        Patient p = his.register(patient("Lakshmi Devi", "+919811110003"));
+        Encounter op = his.openOpVisit(p.uhid(), "CONS-GM", "Dr. Meera Iyer", "desk");
+        his.opBill(op.encounterNo(), "desk");
+        Bill link = linkAwaitingPayment(() -> his.requestOnline(op.encounterNo(), "BILL_PAYMENT",
+                new BigDecimal("1000.00"), "desk"));
+
+        capture(link, 3);
+        String again = event("payment.captured", 3, link, "CAPTURED");
+        deliver(again).andExpect(status().isOk());                       // a re-delivery, new event id, same sequence
+
+        assertThat(repo.receipts(op.id())).hasSize(1);
+        assertThat(his.account(op.id()).balance()).isEqualByComparingTo("0");
+    }
+
+    // ------------------------------------------------------------------ inpatient
+
+    @Test
+    void inpatientStayWithAdvanceBedDaysAndRefundOfTheExcessThroughHpg() throws Exception {
+        Patient p = his.register(patient("Asha Rao", "+919811110004"));
+        Encounter ip = his.admit(p.uhid(), "General Medicine", "Dr. Arjun Rao", "SEMI_PRIVATE", "W3-12", "desk");
+        assertThat(ip.encounterNo()).startsWith("IP-2026-");
+        assertThat(codes(ip)).containsExactly("REG-FEE", "MRD-FEE", "ROOM-RENT", "NURSING");
+        assertThatThrownBy(() -> his.admit(p.uhid(), "Cardiology", "Dr. X", "ICU", "ICU-1", "desk"))
+                .hasMessageContaining("already admitted");
+
+        Bill advance = linkAwaitingPayment(() -> his.requestOnline(ip.encounterNo(), "ADVANCE",
+                new BigDecimal("30000.00"), "desk"));
+        capture(advance, 3);
+        assertThat(repo.receipts(ip.id())).singleElement().satisfies(r -> {
+            assertThat(r.kind()).isEqualTo("ADVANCE");
+            assertThat(r.mode()).isEqualTo("ONLINE");
+        });
+
+        // Two nights later: day 1 was charged at admission, the job adds day 2 (once, however often it runs).
+        // Today is charged only after midnight passes.
+        clock.advance(Duration.ofDays(2));
+        his.postAllBedDays();
+        his.postAllBedDays();
+        assertThat(codes(ip).stream().filter(c -> c.equals("ROOM-RENT"))).hasSize(2);
+
+        his.postCharge(ip.encounterNo(), "VISIT-IP", new BigDecimal("2"), null, null, null, "nurse");
+        his.postCharge(ip.encounterNo(), "PHARMACY", BigDecimal.ONE, new BigDecimal("2845.50"), "IV antibiotics", null,
+                "pharmacy");
+        Invoice interim = his.interimBill(ip.encounterNo(), "desk");
+        assertThat(interim.status()).isEqualTo("STATEMENT");
+
+        clock.advance(Duration.ofHours(5));                               // discharge the same day: not charged
+        Invoice fin = his.discharge(ip.encounterNo(), "desk");
+        // 200 + 300 + 2 days x (3500 + 800) + 2 visits x 800 + 2845.50
+        assertThat(fin.gross()).isEqualByComparingTo("13545.50");
+        assertThat(fin.depositsApplied()).isEqualByComparingTo("30000.00");
+        assertThat(fin.netPayable()).isEqualByComparingTo("-16454.50");
+        assertThat(fin.status()).isEqualTo("REFUND_DUE");
+        assertThat(repo.encounter(ip.id()).orElseThrow().status()).isEqualTo("DISCHARGED");
+
+        UUID hpgRefund = UUID.randomUUID();
+        HPG.stubFor(post(urlEqualTo("/api/v1/refunds")).willReturn(json(201,
+                "{\"id\":\"" + hpgRefund + "\",\"status\":\"PROCESSING\"}")));
+        List<Refund> refunds = his.refundExcessOnline(ip.encounterNo(), "Excess advance", "desk");
+        assertThat(refunds).singleElement().satisfies(r -> assertThat(r.amount()).isEqualByComparingTo("16454.50"));
+        assertThatThrownBy(() -> his.refundExcessOnline(ip.encounterNo(), "again", "desk"))
+                .hasMessageContaining("Nothing is owed");                // the one in flight counts
+        dispatcher.sweep();
+        assertThat(HPG.findAll(postRequestedFor(urlEqualTo("/api/v1/refunds"))).getFirst().getBodyAsString())
+                .contains("\"paymentId\":\"" + advance.hpgPaymentId() + "\"").contains("\"amount\":\"16454.50\"");
+
+        String done = "{\"eventId\":\"evt-" + UUID.randomUUID() + "\",\"type\":\"refund.completed\",\"sequence\":5,"
+                + "\"data\":{\"refundId\":\"" + hpgRefund + "\",\"paymentId\":\"" + advance.hpgPaymentId()
+                + "\",\"status\":\"COMPLETED\",\"amount\":{\"amount\":\"16454.50\",\"currency\":\"INR\"}}}";
+        deliver(done).andExpect(content().string("APPLIED"));
+
+        Receipt voucher = repo.receipts(ip.id()).getLast();
+        assertThat(voucher.kind()).isEqualTo("REFUND");
+        assertThat(voucher.receiptNo()).startsWith("RFV-2026-");
+        assertThat(voucher.reference()).isEqualTo(hpgRefund.toString());
+        assertThat(repo.invoice(fin.id()).orElseThrow().status()).isEqualTo("SETTLED");
+        assertThat(repo.encounter(ip.id()).orElseThrow().status()).isEqualTo("SETTLED");
+    }
+
+    @Test
+    void inpatientWhoseAdvanceFallsShortPaysTheRestAndCanBeRefundedAtTheCounter() throws Exception {
+        Patient p = his.register(patient("Imran Khan", "+919811110005"));
+        Encounter ip = his.admit(p.uhid(), "Orthopaedics", "Dr. Arjun Rao", "PRIVATE", "P-204", "desk");
+        his.collectAtCounter(ip.encounterNo(), "ADVANCE", "CARD", new BigDecimal("5000.00"), "AUTH81234", "desk");
+        assertThatThrownBy(() -> his.collectAtCounter(ip.encounterNo(), "ADVANCE", "UPI", new BigDecimal("10.00"), "",
+                "desk")).hasMessageContaining("UPI reference");
+        his.postCharge(ip.encounterNo(), "OT-MINOR", BigDecimal.ONE, null, null, null, "ot");
+
+        Invoice fin = his.discharge(ip.encounterNo(), "desk");
+        // 200 + 300 + 1 x (5500 + 1000) + 15000 - 5000 advance
+        assertThat(fin.netPayable()).isEqualByComparingTo("17000.00");
+        assertThat(fin.status()).isEqualTo("UNPAID");
+        assertThatThrownBy(() -> his.requestOnline(ip.encounterNo(), "BILL_PAYMENT", new BigDecimal("17000.01"), "desk"))
+                .hasMessageContaining("At most 17000.00");
+
+        // The family pays 17,500 in cash by mistake... the counter only takes what is owed.
+        assertThatThrownBy(() -> his.collectAtCounter(ip.encounterNo(), "PAYMENT", "CASH", new BigDecimal("17500.00"),
+                null, "desk")).hasMessageContaining("At most 17000.00");
+        his.collectAtCounter(ip.encounterNo(), "PAYMENT", "CASH", new BigDecimal("17000.00"), null, "desk");
+        assertThat(repo.invoice(fin.id()).orElseThrow().status()).isEqualTo("SETTLED");
+
+        // A late-cancelled charge cannot happen after discharge, so nothing is due back...
+        assertThatThrownBy(() -> his.refundAtCounter(ip.encounterNo(), "CASH", new BigDecimal("1.00"), null, "desk"))
+                .hasMessageContaining("Nothing is owed");
+    }
+
+    @Test
+    void bedDaysAreChargedAtTheRoomCategoryRate() {
+        Patient p = his.register(patient("Neha Gupta", "+919811110006"));
+        Encounter icu = his.admit(p.uhid(), "Cardiology", "Dr. Arjun Rao", "ICU", "ICU-3", "desk");
+        Account a = his.account(icu.id());
+        // registration 200 + admission file 300 + ICU room 12000 + ICU nursing 3000
+        assertThat(a.charges()).isEqualByComparingTo("15500.00");
+    }
+
+    // ------------------------------------------------------------------ pages
+
+    @Test
+    @WithMockUser(username = "desk")
+    void deskPagesRender() throws Exception {
+        Patient p = his.register(patient("Page Test", "+919811110007"));
+        Encounter ip = his.admit(p.uhid(), "General Medicine", "Dr. Arjun Rao", "GENERAL", "G-1", "desk");
+        Receipt r = his.collectAtCounter(ip.encounterNo(), "ADVANCE", "CASH", new BigDecimal("12500.50"), null, "desk");
+        Invoice interim = his.interimBill(ip.encounterNo(), "desk");
+        for (String page : List.of("/patients", "/patients?q=Page", "/patients/" + p.uhid(), "/inpatients",
+                "/encounters/" + ip.encounterNo(), "/invoices/" + interim.invoiceNo(), "/receipts/" + r.receiptNo(),
+                "/tariff")) {
+            mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(page))
+                    .andExpect(status().isOk());
+        }
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/receipts/" + r.receiptNo()))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "Rupees Twelve Thousand Five Hundred and Paise Fifty Only")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("12,500.50")));
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/encounters/" + ip.encounterNo() + "/charges").with(
+                        org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
+                        .param("serviceCode", "LAB-CBC").param("quantity", "1"))
+                .andExpect(status().is3xxRedirection());
+        assertThat(codes(ip)).contains("LAB-CBC");
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    private Bill linkAwaitingPayment(java.util.function.Supplier<Bill> request) {
+        UUID paymentId = UUID.randomUUID();
+        HPG.stubFor(post(urlEqualTo("/api/v1/payments")).willReturn(json(201, "{\"id\":\"" + paymentId
+                + "\",\"status\":\"PENDING\",\"checkoutUrl\":\"http://localhost:8080/checkout/ck_t\"}")));
+        Bill link = request.get();
+        dispatcher.sweep();
+        Bill after = bills.find(link.id()).orElseThrow();
+        assertThat(after.status()).isEqualTo(BillStatus.AWAITING_PAYMENT);
+        return after;
+    }
+
+    private void capture(Bill link, long seq) throws Exception {
+        deliver(event("payment.captured", seq, link, "CAPTURED")).andExpect(status().isOk());
+        assertThat(bills.find(link.id()).orElseThrow().status()).isEqualTo(BillStatus.PAID);
+    }
+
+    private List<String> codes(Encounter e) {
+        return repo.charges(e.id(), false).stream().map(Charge::serviceCode).toList();
+    }
+
+    private static NewPatient patient(String name, String phone) {
+        return new NewPatient(name, "FEMALE", LocalDate.of(1985, 4, 12), phone, "patient@example.com", "Hyderabad");
+    }
+
+    private org.springframework.test.web.servlet.ResultActions deliver(String body) throws Exception {
+        long ts = clock.instant().getEpochSecond();
+        return mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/hpg/webhooks").content(body).contentType("application/json")
+                .header("X-HPG-Event-Id", "x").header("X-HPG-Timestamp", ts)
+                .header("X-HPG-Signature", "v1=" + SignatureVerifier.hmacHex(WEBHOOK_SECRET, ts + "." + body)));
+    }
+
+    private String event(String type, long seq, Bill bill, String status) {
+        return "{\"eventId\":\"evt-" + UUID.randomUUID() + "\",\"type\":\"" + type + "\",\"occurredAt\":\""
+                + clock.instant() + "\",\"sequence\":" + seq + ",\"data\":{\"paymentId\":\"" + bill.hpgPaymentId()
+                + "\",\"merchantReference\":\"" + bill.billNo() + "\",\"status\":\"" + status
+                + "\",\"amount\":{\"amount\":\"" + bill.amount() + "\",\"currency\":\"INR\"}}}";
+    }
+
+    private static ResponseDefinitionBuilder json(int status, String body) {
+        return aResponse().withStatus(status).withHeader("Content-Type", "application/json").withBody(body);
+    }
+}

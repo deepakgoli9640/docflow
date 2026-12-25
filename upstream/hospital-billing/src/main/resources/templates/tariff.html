@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head('Tariff')}"></head>
+<body>
+<th:block th:replace="~{layout :: top('tariff')}"></th:block>
+<main>
+  <h1>Service master and tariff</h1>
+  <p class="sub">Every chargeable service, with its rate for each rate plan. Inpatient items are priced by room category,
+    as in most corporate hospitals; pharmacy and consumables are charged at the amount issued. (Sample rates, INR.)</p>
+  <section class="card">
+    <table>
+      <thead><tr><th>Code</th><th>Service</th><th>Department</th><th>Category</th><th>Unit</th><th>Rates (plan · room)</th></tr></thead>
+      <tbody>
+      <tr th:each="s : ${services}">
+        <td class="mono" th:text="${s.code}">code</td>
+        <td th:text="${s.name}">name</td>
+        <td th:text="${s.department}">dept</td>
+        <td th:text="${s.category}">cat</td>
+        <td th:text="${s.unit}">unit</td>
+        <td><span th:if="${s.variablePrice}" class="muted">at issue amount</span>
+          <th:block th:unless="${s.variablePrice}"><span th:each="t, st : ${rates.get(s.code)}" style="white-space:nowrap">
+            <span class="muted" th:text="${t.ratePlan} + (${t.roomCategory == 'ANY'} ? '' : ' · ' + ${#strings.replace(t.roomCategory, '_', '-')})">plan</span>
+            <b th:text="${@t.inr(t.rate)}">0</b><span th:unless="${st.last}"> &nbsp;|&nbsp; </span></span></th:block></td>
+      </tr>
+      </tbody>
+    </table>
+  </section>
+</main>
+</body>
+</html>

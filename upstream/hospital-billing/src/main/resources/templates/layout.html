@@ -9,12 +9,15 @@
 <body>
 <th:block th:fragment="top(page)">
   <header class="top">
-    <div class="brand">City Hospital Billing<small>Hospital billing system · pays through HPG</small></div>
+    <div class="brand">City Hospital Billing<small>Hospital information system · billing · pays through HPG</small></div>
     <nav>
-      <a th:href="@{/bills}" th:classappend="${page == 'bills'} ? 'on'">Bills</a>
+      <a th:href="@{/patients}" th:classappend="${page == 'patients'} ? 'on'">Patients</a>
+      <a th:href="@{/inpatients}" th:classappend="${page == 'inpatients'} ? 'on'">Visits &amp; admissions</a>
+      <a th:href="@{/bills}" th:classappend="${page == 'bills'} ? 'on'">Payment links</a>
       <a th:href="@{/outbox}" th:classappend="${page == 'outbox'} ? 'on'">HPG requests</a>
       <a th:href="@{/webhooks}" th:classappend="${page == 'webhooks'} ? 'on'">Webhooks</a>
       <a th:href="@{/reconciliation}" th:classappend="${page == 'recon'} ? 'on'">Reconciliation</a>
+      <a th:href="@{/tariff}" th:classappend="${page == 'tariff'} ? 'on'">Tariff</a>
       <a th:href="@{/settings}" th:classappend="${page == 'settings'} ? 'on'">Settings</a>
     </nav>
     <form class="who" th:action="@{/logout}" method="post">
@@ -36,9 +39,9 @@
 </th:block>
 
 <span th:fragment="status(s)" class="badge"
-      th:classappend="${s == null} ? '' : (${s.toString() == 'PAID' or s.toString() == 'SUCCEEDED' or s.toString() == 'COMPLETED' or s.toString() == 'CAPTURED' or s.toString() == 'APPLIED' or s.toString() == 'SUCCESS' or s.toString() == 'REPLAYED'} ? 'good'
-        : (${s.toString() == 'AWAITING_PAYMENT' or s.toString() == 'QUEUED' or s.toString() == 'PENDING' or s.toString() == 'PROCESSING' or s.toString() == 'REQUESTED' or s.toString() == 'RETRYABLE' or s.toString() == 'TIMEOUT' or s.toString() == 'DUPLICATE' or s.toString() == 'STALE'} ? 'warn'
-        : (${s.toString() == 'PARTIALLY_REFUNDED' or s.toString() == 'REFUNDED' or s.toString() == 'UNCHANGED'} ? 'info'
+      th:classappend="${s == null} ? '' : (${s.toString() == 'PAID' or s.toString() == 'SUCCEEDED' or s.toString() == 'COMPLETED' or s.toString() == 'CAPTURED' or s.toString() == 'APPLIED' or s.toString() == 'SUCCESS' or s.toString() == 'REPLAYED' or s.toString() == 'SETTLED' or s.toString() == 'ADMITTED' or s.toString() == 'OPEN'} ? 'good'
+        : (${s.toString() == 'AWAITING_PAYMENT' or s.toString() == 'QUEUED' or s.toString() == 'PENDING' or s.toString() == 'PROCESSING' or s.toString() == 'REQUESTED' or s.toString() == 'RETRYABLE' or s.toString() == 'TIMEOUT' or s.toString() == 'DUPLICATE' or s.toString() == 'STALE' or s.toString() == 'UNPAID' or s.toString() == 'BILLED' or s.toString() == 'DISCHARGED'} ? 'warn'
+        : (${s.toString() == 'PARTIALLY_REFUNDED' or s.toString() == 'REFUNDED' or s.toString() == 'UNCHANGED' or s.toString() == 'REFUND_DUE' or s.toString() == 'STATEMENT'} ? 'info'
         : (${s.toString() == 'EXPIRED' or s.toString() == 'CANCELLED' or s.toString() == 'IGNORED'} ? '' : 'bad'))))"
       th:text="${s}">STATUS</span>
 </body>

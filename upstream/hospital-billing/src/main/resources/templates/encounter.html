@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head(${e.encounterNo})}"></head>
+<body>
+<th:block th:replace="~{layout :: top('inpatients')}"></th:block>
+<main th:with="open=${e.isOpen()}, bal=${account.balance()}">
+  <p><a th:href="@{/patients/{u}(u=${p.uhid})}">&larr; <span th:text="${p.name}">patient</span></a></p>
+  <h1><span class="mono" th:text="${e.encounterNo}">IP</span>
+    <span th:replace="~{layout :: status(${e.status})}"></span></h1>
+  <div class="who-strip">
+    <span>Patient <b th:text="${p.name}">name</b> <a class="mono" th:href="@{/patients/{u}(u=${p.uhid})}" th:text="${p.uhid}">UHID</a></span>
+    <span th:text="${e.isIp() ? 'Inpatient' : 'Outpatient'}">type</span>
+    <span>Dept <b th:text="${e.department}">dept</b></span>
+    <span>Doctor <b th:text="${e.doctor}">doctor</b></span>
+    <span th:if="${e.isIp()}">Room <b th:text="${#strings.replace(e.roomCategory, '_', '-')} + ' · bed ' + ${e.bed}">room</b></span>
+    <span>Rate plan <b th:text="${e.ratePlan}">CASH</b></span>
+    <span><span th:text="${e.isIp() ? 'Admitted' : 'Opened'}">Opened</span> <b th:text="${@t.full(e.openedAt)}">time</b></span>
+    <span th:if="${e.dischargedAt}">Discharged <b th:text="${@t.full(e.dischargedAt)}">time</b></span>
+  </div>
+
+  <div class="kpis">
+    <div class="kpi"><span>Charges</span><b th:text="${@t.inr(account.charges)}">0</b></div>
+    <div class="kpi" th:if="${e.isIp()}"><span>Advance received</span><b th:text="${@t.inr(account.advances)}">0</b></div>
+    <div class="kpi"><span>Payments</span><b th:text="${@t.inr(account.payments)}">0</b></div>
+    <div class="kpi"><span>Refunded</span><b th:text="${@t.inr(account.refunds)}">0</b></div>
+    <div class="kpi" th:classappend="${bal.signum() > 0} ? 'owe' : (${bal.signum() < 0} ? 'back' : 'even')">
+      <span th:text="${bal.signum() > 0} ? 'Patient owes' : (${bal.signum() < 0} ? 'Hospital owes patient' : 'Balance')">Balance</span>
+      <b th:text="${@t.inr(bal.abs())}">0</b></div>
+    <div class="kpi" th:if="${account.pendingOnline.signum() > 0}"><span>Links not paid yet</span><b th:text="${@t.inr(account.pendingOnline)}">0</b></div>
+  </div>
+
+  <div class="grid half">
+    <section class="card">
+      <h2>Charges</h2>
+      <p class="tabs-note" th:if="${e.isIp()}">Room rent and nursing are posted automatically for each day from admission (the discharge day is not charged).</p>
+      <table>
+        <thead><tr><th>Date</th><th>Service</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">Amount</th><th></th></tr></thead>
+        <tbody>
+        <tr th:if="${charges.isEmpty()}"><td colspan="6" class="muted">No charges yet.</td></tr>
+        <tr th:each="c : ${charges}" th:classappend="${c.cancelled()} ? 'cancelled'">
+          <td class="muted nowrap" th:text="${@t.date(c.serviceDate)}">date</td>
+          <td><span th:text="${c.description}">service</span>
+            <div class="hint" th:text="${c.source == 'BED_DAY' ? 'auto · bed-day' : 'by ' + c.postedBy}">by</div>
+            <div class="hint reason" th:if="${c.cancelled()}" th:text="'Cancelled: ' + ${c.cancelReason}"></div></td>
+          <td class="num" th:text="${@t.qty(c.quantity)}">1</td>
+          <td class="num" th:text="${@t.inr(c.unitRate)}">0</td>
+          <td class="num" th:text="${@t.inr(c.amount)}">0</td>
+          <td><details th:if="${open and !c.cancelled()}"><summary class="hint">cancel</summary>
+            <form th:action="@{/encounters/{n}/charges/{id}/cancel(n=${e.encounterNo},id=${c.id})}" method="post">
+              <input type="text" name="reason" placeholder="Reason" required maxlength="200" aria-label="Reason">
+              <button class="btn secondary small" type="submit">Cancel charge</button>
+            </form></details></td>
+        </tr>
+        </tbody>
+      </table>
+      <div th:if="${open}">
+        <h2 style="margin-top:22px">Post a charge</h2>
+        <form th:action="@{/encounters/{n}/charges(n=${e.encounterNo})}" method="post">
+          <label for="serviceCode">Service</label>
+          <select id="serviceCode" name="serviceCode">
+            <optgroup th:each="g : ${serviceGroups}" th:label="${g.key}">
+              <option th:each="s : ${g.value}" th:value="${s.code}"
+                      th:text="${s.name} + (${s.variablePrice} ? ' (enter amount)' : '')">service</option>
+            </optgroup>
+          </select>
+          <div class="row">
+            <div><label for="quantity">Quantity</label><input id="quantity" name="quantity" type="number" step="0.01" min="0.01" value="1"></div>
+            <div><label for="amount">Amount (pharmacy, consumables)</label><input id="amount" name="amount" type="number" step="0.01" min="1"></div>
+            <div><label for="serviceDate">Date</label><input id="serviceDate" name="serviceDate" type="date" th:value="${today}"></div>
+          </div>
+          <label for="note">Note (optional)</label>
+          <input id="note" name="note" type="text" maxlength="60" placeholder="e.g. Inj. Ceftriaxone 1g x 3">
+          <div class="hint">Priced from the tariff for this patient's rate plan<span th:if="${e.isIp()}"> and room category</span>.</div>
+          <div class="actions"><button class="btn small" type="submit">Post charge</button></div>
+        </form>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Bill and settle</h2>
+      <th:block th:if="${open and e.isIp()}">
+        <p class="tabs-note">Take an advance deposit at admission and top it up when the interim bill grows. Discharge makes the final bill and deducts everything already paid.</p>
+        <div class="actions">
+          <form class="inline" th:action="@{/encounters/{n}/interim-bill(n=${e.encounterNo})}" method="post">
+            <button class="btn secondary small" type="submit">Interim bill</button></form>
+          <form class="inline" th:action="@{/encounters/{n}/discharge(n=${e.encounterNo})}" method="post"
+                onsubmit="return confirm('Discharge and make the final bill? Charges will be closed.')">
+            <button class="btn small" type="submit">Discharge and make final bill</button></form>
+        </div>
+      </th:block>
+      <th:block th:if="${open and !e.isIp()}">
+        <p class="tabs-note">Post every service of the visit, then make the bill and collect it.</p>
+        <form th:action="@{/encounters/{n}/bill(n=${e.encounterNo})}" method="post">
+          <button class="btn small" type="submit">Make OP bill</button></form>
+      </th:block>
+      <p th:if="${binding}" class="tabs-note">Bill <a class="mono" th:href="@{/invoices/{n}(n=${binding.invoiceNo})}" th:text="${binding.invoiceNo}">FIN</a>
+        <span th:replace="~{layout :: status(${binding.status})}"></span></p>
+
+      <th:block th:with="advance=${open and e.isIp()}, collect=${binding != null and bal.signum() > 0}">
+        <div th:if="${advance or collect}">
+          <h2 style="margin-top:20px" th:text="${advance} ? 'Advance deposit' : 'Collect what is owed'">Collect</h2>
+          <form th:action="@{/encounters/{n}/online(n=${e.encounterNo})}" method="post">
+            <input type="hidden" name="purpose" th:value="${advance} ? 'ADVANCE' : 'BILL_PAYMENT'">
+            <label for="oamount">Online, through HPG: payment link sent to the patient</label>
+            <div class="row">
+              <div><input id="oamount" name="amount" type="number" step="0.01" min="1"
+                     th:value="${advance} ? '25000.00' : ${bal.subtract(account.pendingOnline)}"></div>
+              <div style="flex:0 0 auto"><button class="btn small" type="submit">Send payment link</button></div>
+            </div>
+          </form>
+          <form th:action="@{/encounters/{n}/counter(n=${e.encounterNo})}" method="post">
+            <input type="hidden" name="kind" th:value="${advance} ? 'ADVANCE' : 'PAYMENT'">
+            <label>At the counter</label>
+            <div class="row">
+              <div><input name="amount" type="number" step="0.01" min="1" aria-label="Amount"
+                     th:value="${advance} ? '' : ${bal.subtract(account.pendingOnline)}" placeholder="Amount"></div>
+              <div><select name="mode" aria-label="Mode"><option>CASH</option><option>CARD</option><option>UPI</option></select></div>
+              <div><input name="reference" type="text" placeholder="Card approval / UPI ref" aria-label="Reference"></div>
+              <div style="flex:0 0 auto"><button class="btn secondary small" type="submit">Receipt</button></div>
+            </div>
+          </form>
+        </div>
+      </th:block>
+
+      <p th:if="${refundsInFlight.signum() > 0}" class="alert note" style="margin-top:14px">
+        Refund of <b th:text="${@t.inr(refundsInFlight)}">0</b> INR is on its way through HPG. The refund voucher is made
+        when HPG reports it completed (webhook, or the poller).</p>
+      <div th:if="${excess.signum() > 0}">
+        <h2 style="margin-top:20px">Refund the excess: <span th:text="${@t.inr(excess)}">0</span> INR</h2>
+        <form th:action="@{/encounters/{n}/refund-online(n=${e.encounterNo})}" method="post">
+          <label for="reason">Online, through HPG (back to the card/UPI the patient paid with)</label>
+          <div class="row">
+            <div><input id="reason" name="reason" type="text" value="Excess advance refunded at discharge" required maxlength="200"></div>
+            <div style="flex:0 0 auto"><button class="btn small" type="submit">Refund through HPG</button></div>
+          </div>
+        </form>
+        <form th:action="@{/encounters/{n}/refund-counter(n=${e.encounterNo})}" method="post">
+          <label>At the counter</label>
+          <div class="row">
+            <div><input name="amount" type="number" step="0.01" min="1" th:value="${excess}" aria-label="Amount"></div>
+            <div><select name="mode" aria-label="Mode"><option>CASH</option><option>UPI</option></select></div>
+            <div><input name="reference" type="text" placeholder="UPI ref" aria-label="Reference"></div>
+            <div style="flex:0 0 auto"><button class="btn secondary small" type="submit">Refund voucher</button></div>
+          </div>
+        </form>
+      </div>
+
+      <h2 style="margin-top:22px">Payment links (HPG)</h2>
+      <table>
+        <thead><tr><th>Link</th><th>For</th><th class="num">Amount</th><th>Status</th></tr></thead>
+        <tbody>
+        <tr th:if="${links.isEmpty()}"><td colspan="4" class="muted">None.</td></tr>
+        <tr th:each="l : ${links}">
+          <td><a class="mono" th:href="@{/bills/{b}(b=${l.billNo})}" th:text="${l.billNo}">BILL</a>
+            <div th:if="${l.checkoutUrl != null and l.status == 'AWAITING_PAYMENT'}"><a class="hint" th:href="${l.checkoutUrl}" target="_blank" rel="noopener">open checkout</a></div></td>
+          <td th:text="${l.purpose == 'ADVANCE' ? 'Advance' : 'Bill payment'}">for</td>
+          <td class="num" th:text="${@t.inr(l.amount)}">0</td>
+          <td><span th:replace="~{layout :: status(${l.status})}"></span></td>
+        </tr>
+        </tbody>
+      </table>
+
+      <h2 style="margin-top:22px">Receipts and refund vouchers</h2>
+      <table>
+        <thead><tr><th>No.</th><th>Kind</th><th>Mode</th><th class="num">Amount</th><th>When</th></tr></thead>
+        <tbody>
+        <tr th:if="${receipts.isEmpty()}"><td colspan="5" class="muted">No money received yet.</td></tr>
+        <tr th:each="r : ${receipts}">
+          <td><a class="mono" th:href="@{/receipts/{n}(n=${r.receiptNo})}" th:text="${r.receiptNo}">RCT</a></td>
+          <td th:text="${r.kind}">kind</td>
+          <td th:text="${r.mode}">mode</td>
+          <td class="num" th:text="${(r.kind == 'REFUND' ? '-' : '') + @t.inr(r.amount)}">0</td>
+          <td class="muted" th:text="${@t.of(r.createdAt)}">time</td>
+        </tr>
+        </tbody>
+      </table>
+
+      <h2 style="margin-top:22px">Bills</h2>
+      <table>
+        <thead><tr><th>No.</th><th>Type</th><th class="num">Gross</th><th class="num">Net payable</th><th>Status</th></tr></thead>
+        <tbody>
+        <tr th:if="${invoices.isEmpty()}"><td colspan="5" class="muted">No bills yet.</td></tr>
+        <tr th:each="i : ${invoices}">
+          <td><a class="mono" th:href="@{/invoices/{n}(n=${i.invoiceNo})}" th:text="${i.invoiceNo}">INV</a></td>
+          <td th:text="${i.type}">type</td>
+          <td class="num" th:text="${@t.inr(i.gross)}">0</td>
+          <td class="num" th:text="${@t.inr(i.netPayable)}">0</td>
+          <td><span th:replace="~{layout :: status(${i.status})}"></span></td>
+        </tr>
+        </tbody>
+      </table>
+    </section>
+  </div>
+</main>
+</body>
+</html>

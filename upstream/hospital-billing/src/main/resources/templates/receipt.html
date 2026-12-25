@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head(${r.receiptNo})}"></head>
+<body>
+<th:block th:replace="~{layout :: top('inpatients')}"></th:block>
+<main>
+  <div class="print-bar">
+    <a th:href="@{/encounters/{n}(n=${e.encounterNo})}">&larr; <span th:text="${e.encounterNo}">enc</span></a>
+    <button class="btn secondary small" type="button" onclick="window.print()">Print</button>
+  </div>
+  <article class="doc" style="max-width:700px">
+    <div class="letterhead">
+      <div><h1>City Hospital</h1><small>Multi-speciality hospital · demo data<br>Cash and billing counter</small></div>
+      <div style="text-align:right"><small th:text="${r.kind == 'REFUND'} ? 'Voucher no.' : 'Receipt no.'">No.</small>
+        <b class="mono" th:text="${r.receiptNo}">RCT</b><small th:text="${@t.full(r.createdAt)}">date</small></div>
+    </div>
+    <div class="title" th:text="${r.kind == 'REFUND'} ? 'REFUND VOUCHER' : (${r.kind == 'ADVANCE'} ? 'ADVANCE RECEIPT' : 'PAYMENT RECEIPT')">RECEIPT</div>
+    <div class="meta">
+      <div><span>Patient</span><b th:text="${p.name}">name</b></div>
+      <div><span>UHID</span><b class="mono" th:text="${p.uhid}">uhid</b></div>
+      <div><span th:text="${e.isIp()} ? 'Admission no.' : 'Visit no.'">No.</span><b class="mono" th:text="${e.encounterNo}">enc</b></div>
+      <div th:if="${inv}"><span>Against bill</span><b class="mono" th:text="${inv.invoiceNo}">inv</b></div>
+      <div><span>Mode</span><b th:text="${r.mode == 'ONLINE'} ? 'Online (HPG payment gateway)' : ${r.mode}">mode</b></div>
+      <div th:if="${r.reference}"><span th:text="${r.mode == 'ONLINE'} ? (${r.kind == 'REFUND'} ? 'HPG refund id' : 'HPG payment id') : 'Reference'">Ref</span>
+        <b class="mono" style="font-size:12px" th:text="${r.reference}">ref</b></div>
+    </div>
+    <p th:text="${r.kind == 'REFUND'} ? 'Paid to the patient the sum of' : 'Received with thanks from the patient the sum of'">Received</p>
+    <div class="amount-box">&#8377; <span th:text="${@t.inr(r.amount)}">0</span></div>
+    <p class="words" th:text="${words}">Rupees ...</p>
+    <div class="foot"><span th:text="${r.createdBy == 'HPG'} ? 'Recorded automatically from HPG' : 'Counter: ' + ${r.createdBy}">by</span><span>Cashier's signature</span></div>
+  </article>
+</main>
+</body>
+</html>

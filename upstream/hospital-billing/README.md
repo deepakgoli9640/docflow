@@ -29,6 +29,33 @@ only to reach the API gateway, the way a real hospital reaches a gateway over th
         own Postgres (billing-db, :5442)
 ```
 
+## Hospital billing module (how a corporate hospital bills)
+
+Beyond payment links, the app works like the billing module of a hospital information system (HIS):
+
+| Step | In the app | Rule |
+|---|---|---|
+| Registration | **Patients** → register | One patient, one **UHID** (`CH100001`) for life. Same name + mobile is refused as a duplicate. |
+| Tariff | **Tariff** | A service master (consultations, labs, radiology, OT, room, nursing, pharmacy). Rate by **rate plan** (who pays) and, for inpatients, **room category** (General, Semi-private, Private, Deluxe, ICU). |
+| OP visit | patient → *Open OP visit* | Registration fee on the first visit only, then the consultation. Post tests, **Make OP bill**, collect. |
+| IP admission | patient → *Admit* | Admission file charge; **room rent + nursing posted automatically once per day** (per midnight, the discharge day is not charged; a job re-runs safely: one charge per day, enforced by a unique index). |
+| Advance deposit | admission → *Advance deposit* | Online (HPG payment link) or counter (cash, card, UPI with reference). Receipted `RCT-...`. |
+| Charges | admission → *Post a charge* | Priced from the tariff; pharmacy and consumables at the issued amount. A wrong charge is **cancelled with a reason**, never deleted. |
+| Interim bill | *Interim bill* | Running statement (`INT-...`), changes nothing. **Visits & admissions** shows each inpatient's exposure: charges not covered by the deposit. |
+| Discharge | *Discharge and make final bill* | Charges close; **final bill** (`FIN-...`) = gross − advances and payments. Positive: collect. Negative: refund. |
+| Refund of excess | *Refund through HPG* or counter | Online refunds go against the patient's own online payments, largest first; the voucher (`RFV-...`) is made when HPG reports the refund completed. |
+| Settlement | automatic | Bill and admission become **SETTLED** when the balance is zero. Money that arrives late (a link paid after the counter collected) reopens it as REFUND_DUE. |
+
+How the two halves fit: every online amount is an ordinary payment link (outbox + Idempotency-Key + webhooks), and
+`bill_links` ties it to the admission or bill. When a link is paid or a refund completes, the billing code publishes an
+event **inside the same transaction**; the HIS listener writes the receipt and re-settles the account, so the money
+and the receipt commit together or not at all. Receipts are unique per link and per refund, so a webhook and a poll
+reporting the same payment still give one receipt. Each admission is row-locked while its charges or money change, and
+pages are read in one REPEATABLE READ snapshot so every figure on a page agrees.
+
+Still to come: insurance/TPA (pre-authorisation, bill split between insurer and patient), packages, discounts with
+approval, roles, GST, and cashier shift closing with day-end reports.
+
 ## Run it (Windows)
 
 1. Start HPG: `start-hpg.bat` (full mode: webhooks need HPG's notification service) or `start-hpg-lite.bat`
@@ -41,7 +68,8 @@ only to reach the API gateway, the way a real hospital reaches a gateway over th
 4. Open http://localhost:8095 (user `desk`, password `desk`) → **Settings**: HPG address
    `http://api-gateway:8080`, paste the key id, secret and webhook secret → **Save and test** → **Register
    webhook URL with HPG**.
-5. **Bills** → raise a bill → open the payment link → pay on the simulated checkout → watch the bill turn PAID.
+5. **Patients** → register → *Admit* → send an advance deposit link → open it (on the admission page, *open checkout*) and
+   pay → post charges → *Discharge* → *Refund through HPG*. Or use **Payment links** for a quick one-off bill.
 
 On Linux/macOS/Codespaces steps 3-4 are one command: `upstream/hospital-billing/scripts/connect-demo.sh`, and
 `scripts/e2e-test.sh` runs the whole story (payment, webhook, lost response, buggy client, refund,
