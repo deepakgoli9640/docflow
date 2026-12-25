@@ -38,17 +38,90 @@ try {
 } finally { $client.Close() }
 
 # ---------------------------------------------------------------- DBeaver
-$dbeaver = $null
-$cmd = Get-Command dbeaver -ErrorAction SilentlyContinue
-if ($cmd) { $dbeaver = $cmd.Source }
-foreach ($p in @("$env:ProgramFiles\DBeaver\dbeaver.exe", "$env:LOCALAPPDATA\DBeaver\dbeaver.exe",
-                 "${env:ProgramFiles(x86)}\DBeaver\dbeaver.exe", "$env:LOCALAPPDATA\Programs\DBeaver\dbeaver.exe")) {
-    if (-not $dbeaver -and $p -and (Test-Path $p)) { $dbeaver = $p }
+# Looks where Windows itself records the installation, so any install folder works:
+#   remembered path (deploy\env\.dbeaver-path) or $env:DBEAVER, PATH, usual folders, App Paths registry key,
+#   installed-programs list (registry), Start menu and desktop shortcuts. Asks once if all of that fails.
+$pathFile = Join-Path $root 'deploy\env\.dbeaver-path'
+
+function Resolve-DBeaverExe([string]$candidate) {
+    if (-not $candidate) { return $null }
+    $c = $candidate.Trim().Trim('"')
+    $c = $c -replace ',\s*-?\d+$', ''          # DisplayIcon values look like "C:\...\dbeaver.exe,0"
+    $c = [Environment]::ExpandEnvironmentVariables($c)
+    if (-not $c) { return $null }
+    if (Test-Path -LiteralPath $c -PathType Container) { $c = Join-Path $c 'dbeaver.exe' }
+    if ((Test-Path -LiteralPath $c -PathType Leaf) -and ((Split-Path $c -Leaf) -match '^dbeaver(c)?\.exe$')) {
+        return (Resolve-Path -LiteralPath $c).Path
+    }
+    return $null
 }
+
+function Find-DBeaver {
+    $candidates = New-Object System.Collections.Generic.List[string]
+    if (Test-Path $pathFile) { $candidates.Add((Get-Content $pathFile -ErrorAction SilentlyContinue | Select-Object -First 1)) }
+    if ($env:DBEAVER) { $candidates.Add($env:DBEAVER) }
+    foreach ($name in 'dbeaver.exe', 'dbeaver') {
+        $cmd = Get-Command $name -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($cmd) { $candidates.Add($cmd.Source) }
+    }
+    foreach ($p in @("$env:ProgramFiles\DBeaver", "${env:ProgramFiles(x86)}\DBeaver", "$env:LOCALAPPDATA\DBeaver",
+                     "$env:LOCALAPPDATA\Programs\DBeaver", "$env:USERPROFILE\scoop\apps\dbeaver\current",
+                     "$env:ProgramData\chocolatey\lib\dbeaver\tools\dbeaver")) { $candidates.Add($p) }
+    foreach ($c in $candidates) { $exe = Resolve-DBeaverExe $c; if ($exe) { return $exe } }
+
+    # Registry: App Paths and the installed-programs list (HKLM, 32-bit view, and per-user installs).
+    try {
+        foreach ($k in 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\dbeaver.exe',
+                       'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\dbeaver.exe') {
+            $v = (Get-ItemProperty -Path $k -ErrorAction SilentlyContinue).'(default)'
+            $exe = Resolve-DBeaverExe $v; if ($exe) { return $exe }
+        }
+        foreach ($k in 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
+                       'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*',
+                       'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*') {
+            foreach ($app in (Get-ItemProperty -Path $k -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like '*DBeaver*' })) {
+                foreach ($v in @($app.InstallLocation, $app.DisplayIcon)) {
+                    $exe = Resolve-DBeaverExe $v; if ($exe) { return $exe }
+                }
+                if ($app.UninstallString) {
+                    $exe = Resolve-DBeaverExe (Split-Path ($app.UninstallString.Trim('"') -replace '"\s.*$', '') -Parent)
+                    if ($exe) { return $exe }
+                }
+            }
+        }
+    } catch { }
+
+    # Start menu and desktop shortcuts.
+    try {
+        $shell = New-Object -ComObject WScript.Shell
+        $dirs = @("$env:ProgramData\Microsoft\Windows\Start Menu\Programs", "$env:APPDATA\Microsoft\Windows\Start Menu\Programs",
+                  [Environment]::GetFolderPath('Desktop'), "$env:PUBLIC\Desktop")
+        foreach ($d in $dirs) {
+            if (-not $d -or -not (Test-Path $d)) { continue }
+            foreach ($lnk in (Get-ChildItem -Path $d -Filter '*DBeaver*.lnk' -Recurse -ErrorAction SilentlyContinue)) {
+                $exe = Resolve-DBeaverExe $shell.CreateShortcut($lnk.FullName).TargetPath
+                if ($exe) { return $exe }
+            }
+        }
+    } catch { }
+    return $null
+}
+
+$dbeaver = Find-DBeaver
 if (-not $dbeaver) {
-    Fail ('DBeaver was not found. Install DBeaver Community from https://dbeaver.io/download/' + [Environment]::NewLine +
-          '       (or run: winget install dbeaver.dbeaver), then run this again.')
+    Say 'Could not find DBeaver automatically.' Yellow
+    Say 'Find it: Windows key, type DBeaver, right-click > Open file location (again on the shortcut if needed),'
+    Say 'then copy the folder that contains dbeaver.exe from the address bar.'
+    $answer = Read-Host 'Paste the folder or the full path of dbeaver.exe (Enter to cancel)'
+    $dbeaver = Resolve-DBeaverExe $answer
+    if (-not $dbeaver) {
+        Fail ('DBeaver was not found. Install DBeaver Community from https://dbeaver.io/download/' + [Environment]::NewLine +
+              '       (or run: winget install dbeaver.dbeaver), then run this again.')
+    }
 }
+# Remember it, so the next run finds it straight away (the file is git-ignored).
+try { Set-Content -Path $pathFile -Value $dbeaver -Encoding ascii -ErrorAction Stop } catch { }
+Say "Using DBeaver: $dbeaver"
 
 # ---------------------------------------------------------------- Which databases?
 if (-not $Target) {
