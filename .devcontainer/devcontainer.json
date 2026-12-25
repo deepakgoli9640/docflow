@@ -28,7 +28,7 @@
   "portsAttributes": {
     "8080": { "label": "API gateway", "onAutoForward": "silent" },
     "8090": { "label": "Dashboard", "onAutoForward": "notify" },
-    "8025": { "label": "Mailpit (patient emails)", "onAutoForward": "silent" },
+    "8025": { "label": "Mailpit (all emails)", "onAutoForward": "silent" },
     "3000": { "label": "Grafana", "onAutoForward": "silent" },
     "5432": { "label": "Postgres (open-db.bat, pgAdmin)", "onAutoForward": "silent" },
     "16686": { "label": "Jaeger traces (obs profile)", "onAutoForward": "silent" },

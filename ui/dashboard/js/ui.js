@@ -54,8 +54,8 @@ export function relative(iso) {
 }
 
 export const shortId = (id) => (id ? String(id).slice(-8) : '—');
-const ACRONYMS = /\b(api|upi|url|http|id|ops|emi)\b/gi;
-const LABELS = { NETBANKING: 'Net banking' };
+const ACRONYMS = /\b(api|upi|url|http|id|ops|emi|kyc|llp)\b/gi;
+const LABELS = { NETBANKING: 'Net banking', NOT_SUBMITTED: 'Not submitted', NAME_MISMATCH: 'Name mismatch' };
 export const humanize = (s) => {
   if (!s) return '—';
   if (LABELS[s]) return LABELS[s];
@@ -65,12 +65,12 @@ export const humanize = (s) => {
 
 // ---------- status badges
 const TONES = {
-  good: ['CAPTURED', 'COMPLETED', 'DELIVERED', 'ACTIVE', 'APPLIED', 'MATCHED', 'RESOLVED', 'WON'],
+  good: ['CAPTURED', 'COMPLETED', 'DELIVERED', 'ACTIVE', 'APPLIED', 'MATCHED', 'RESOLVED', 'WON', 'APPROVED', 'VERIFIED'],
   warn: ['PENDING', 'PROCESSING', 'AUTHORIZED', 'UNKNOWN', 'CREATED', 'INITIATED', 'PENDING_ACTIVATION', 'RETRY',
-    'RUNNING', 'OPEN', 'IN_REVIEW', 'UNDER_REVIEW', 'DUPLICATE', 'PENDING_REVIEW'],
+    'RUNNING', 'OPEN', 'IN_REVIEW', 'UNDER_REVIEW', 'DUPLICATE', 'PENDING_REVIEW', 'SUBMITTED'],
   bad: ['FAILED', 'DEAD', 'SUSPENDED', 'DEACTIVATED', 'EXPIRED', 'MISMATCHED', 'MISSING_IN_PROVIDER',
-    'MISSING_IN_INTERNAL_SYSTEM', 'LOST'],
-  muted: ['CANCELLED', 'SKIPPED', 'REVOKED', 'CLOSED'],
+    'MISSING_IN_INTERNAL_SYSTEM', 'LOST', 'REJECTED', 'NAME_MISMATCH'],
+  muted: ['CANCELLED', 'SKIPPED', 'REVOKED', 'CLOSED', 'NOT_SUBMITTED'],
 };
 export function badge(status) {
   const tone = Object.entries(TONES).find(([, list]) => list.includes(status))?.[0] || 'muted';

@@ -41,11 +41,13 @@ step "4. Merchant cannot activate itself"
 expect 403 "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' -d '{"reason":"self"}' "$GW/api/v1/admin/merchants/$MERCHANT_ID/activate")" "self-activation"
 
-step "5. Ops activates the merchant"
+step "5. Ops activates the merchant (onboarding skipped: see smoke-test-onboarding.sh for the real flow)"
 OPS_TOKEN=$(curl -s -u "ops-console:$OPS_SECRET" -d grant_type=client_credentials "$GW/oauth2/token" | jq -r .access_token)
+expect 409 "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $OPS_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"reason":"KYC documents verified"}' "$GW/api/v1/admin/merchants/$MERCHANT_ID/activate")" "activate before email + KYC"
 STATUS=$(curl -s -X POST -H "Authorization: Bearer $OPS_TOKEN" -H 'Content-Type: application/json' \
-  -d '{"reason":"KYC documents verified"}' "$GW/api/v1/admin/merchants/$MERCHANT_ID/activate" | jq -r .status)
-expect ACTIVE "$STATUS" "activate"
+  -d '{"reason":"KYC documents verified on paper","overrideOnboarding":true}' "$GW/api/v1/admin/merchants/$MERCHANT_ID/activate" | jq -r .status)
+expect ACTIVE "$STATUS" "activate with override"
 
 step "6. Configure payments (limits above platform maximum are rejected)"
 CONFIG='{"enabledMethods":["UPI","CARD"],"captureMode":"MANUAL","minAmount":{"amount":"10.00","currency":"INR"},

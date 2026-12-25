@@ -280,3 +280,25 @@ label.inline { display: inline-flex; gap: .4rem; align-items: center; }
 .trace-link { color: var(--accent-strong); font-weight: 600; white-space: nowrap; text-decoration: none; }
 .trace-link:hover { text-decoration: underline; }
 .trace-close { border: 0; background: transparent; color: var(--muted); font-size: 1.1rem; line-height: 1; padding: 0 .35rem; cursor: pointer; }
+
+/* ---------- onboarding */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.onboarding { display: grid; grid-template-columns: minmax(240px, 320px) minmax(0, 1fr); gap: 1rem; align-items: start; }
+@media (max-width: 980px) { .onboarding { grid-template-columns: minmax(0, 1fr); } }
+.steps { list-style: none; margin: 0 0 1rem; padding: 0; display: grid; gap: .55rem; }
+.step { display: flex; align-items: center; gap: .6rem; color: var(--muted); }
+.step-mark {
+  width: 1.5rem; height: 1.5rem; border-radius: 50%; border: 2px solid var(--border); display: grid; place-items: center;
+  font-size: .8rem; font-weight: 700; flex: none;
+}
+.step-done { color: var(--text); }
+.step-done .step-mark { background: var(--good); border-color: var(--good); color: #fff; }
+.step-current { color: var(--text); font-weight: 600; }
+.step-current .step-mark { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.signin-wide { width: min(560px, 100%); }
+.intro-steps { margin: 0; padding-left: 1.2rem; display: grid; gap: .2rem; }
+.secret-row { display: flex; gap: .5rem; align-items: center; }
+.secret { flex: 1; min-width: 0; overflow-wrap: anywhere; background: var(--surface-2); padding: .45rem .6rem; border-radius: 6px; font-family: var(--mono); font-size: .85rem; }
+.code-input { font-family: var(--mono); font-size: 1.4rem; letter-spacing: .35em; max-width: 12rem; }
+.form-actions-start { justify-content: flex-start; flex-wrap: wrap; }
+.alert p, .fields dd { overflow-wrap: anywhere; }

@@ -24,6 +24,16 @@ spring:
       hibernate.jdbc.time_zone: UTC
   flyway:
     enabled: true
+  # Onboarding emails (verification codes, KYC decisions). Locally they land in Mailpit: http://localhost:8025
+  mail:
+    host: ${SMTP_HOST:localhost}
+    port: ${SMTP_PORT:1025}
+    username: ${SMTP_USERNAME:}
+    password: ${SMTP_PASSWORD:}
+    properties:
+      mail.smtp.connectiontimeout: 3000
+      mail.smtp.timeout: 5000
+      mail.smtp.writetimeout: 5000
   data:
     web:
       pageable:
@@ -92,12 +102,23 @@ hpg:
       refund-window-days: 180
       notify-patient-email: true
       notify-patient-sms: false
+    onboarding:
+      code-ttl: 10m
+      max-code-attempts: 5
+      resend-cooldown: 60s
+      max-codes-per-window: 5
+      code-window: 1h
+      mail-from: ${HPG_MAIL_FROM:HPG Onboarding <onboarding@hpg.local>}
+      dashboard-url: ${HPG_DASHBOARD_URL:http://localhost:8090}
 
 management:
   endpoints:
     web:
       exposure:
         include: health, info, prometheus
+  health:
+    mail:
+      enabled: false   # emails are best effort (they can be resent); a mail outage must not fail health checks
   endpoint:
     health:
       probes:

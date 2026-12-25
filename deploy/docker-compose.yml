@@ -98,8 +98,8 @@ services:
 
   mailpit:
     image: axllent/mailpit:v1.21
-    profiles: [notify]
-    # Catches every email locally; web UI on http://localhost:8025
+    profiles: [core, notify]
+    # Catches every email locally (onboarding codes, patient receipts); web UI on http://localhost:8025
     ports:
       - "127.0.0.1:1025:1025"
       - "127.0.0.1:8025:8025"
@@ -116,6 +116,8 @@ services:
       OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://otel-collector:4318/v1/traces
       HPG_TRACE_EXPORT: ${HPG_TRACE_EXPORT:-false}   # true with --profile obs
       MERCHANT_DB_HOST: postgres
+      SMTP_HOST: mailpit          # onboarding emails (verification codes, KYC decisions)
+      SMTP_PORT: "1025"
       HPG_TOKEN_ISSUER: http://merchant-service:8081
       HPG_OIDC_ISSUER: http://localhost:8090/auth/realms/hpg     # dashboard SSO (profile "auth")
       HPG_OIDC_JWK_SET_URI: http://keycloak:8080/auth/realms/hpg/protocol/openid-connect/certs

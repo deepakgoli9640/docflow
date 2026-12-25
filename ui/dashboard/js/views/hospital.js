@@ -6,6 +6,7 @@ import {
   fields, card, stat, timeline, copyButton, toast, drawer, formDialog, confirmDialog, toAmount, emptyState,
 } from '../ui.js';
 import { navigate, pageHeader } from '../router.js';
+import { pendingBanner } from './onboarding.js';
 
 /** Payment links served through this dashboard's origin, so they work wherever the dashboard is open. */
 const sameOrigin = (url) => {
@@ -52,11 +53,12 @@ export async function overview(main) {
     clear(body, spinner());
     const to = new Date();
     const from = new Date(to.getTime() - days * 86400_000);
-    const [summary, authorized, dead, recent] = await Promise.all([
+    const [summary, authorized, dead, recent, banner] = await Promise.all([
       get('/api/v1/reports/summary', { from: from.toISOString(), to: to.toISOString() }).catch((e) => e),
       get('/api/v1/payments', { status: 'AUTHORIZED', size: 1 }).catch(() => null),
       get('/api/v1/notifications', { status: 'DEAD', size: 1 }).catch(() => null),
       get('/api/v1/payments', { size: 8 }),
+      pendingBanner(),
     ]);
     const totals = Array.isArray(summary) ? summary : [];
     const stats = totals.length
@@ -76,6 +78,7 @@ export async function overview(main) {
         `${dead.page.totalElements} notification${dead.page.totalElements === 1 ? '' : 's'} could not be delivered`)));
     }
     clear(body,
+      banner,
       summary instanceof Error ? errorBox(summary) : stats,
       attention.length ? h('div', { class: 'alert alert-warn' }, h('strong', {}, 'Needs attention'), h('ul', {}, attention)) : null,
       card('Recent payments', paymentsTable(recent.content),

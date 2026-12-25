@@ -22,8 +22,22 @@ echo "Registering hospitals..."
 REG=$(register "City Hospital" "City Hospital Pvt Ltd")
 MID=$(jq -r .merchant.id <<<"$REG"); KEY_ID=$(jq -r .apiKey.keyId <<<"$REG"); KEY_SECRET=$(jq -r .apiKey.keySecret <<<"$REG")
 curl -sf -o /dev/null -X POST -H "Authorization: Bearer $OPS" -H 'Content-Type: application/json' \
-  -d '{"reason":"KYC verified"}' "$GW/api/v1/admin/merchants/$MID/activate"
-register "Lakeview Clinic" "Lakeview Clinic LLP" >/dev/null   # left waiting for activation (operations view)
+  -d '{"reason":"Demo data: KYC done on paper","overrideOnboarding":true}' "$GW/api/v1/admin/merchants/$MID/activate"
+register "Lakeview Clinic" "Lakeview Clinic LLP" >/dev/null   # just registered: email not verified yet
+# Green Valley verifies its email and submits KYC, so it waits in operations' KYC review queue.
+# shellcheck source=lib/onboarding.sh
+source scripts/lib/onboarding.sh
+GV=$(register "Green Valley Hospital" "Green Valley Hospital Pvt Ltd")
+GV_EMAIL=$(jq -r .merchant.contactEmail <<<"$GV")
+GV_TOKEN=$(curl -sf -u "$(jq -r .apiKey.keyId <<<"$GV"):$(jq -r .apiKey.keySecret <<<"$GV")" -d grant_type=client_credentials \
+  "$GW/oauth2/token" | jq -r .access_token)
+if verify_email "$GV_TOKEN" "$GV_EMAIL" 2>/dev/null; then
+  curl -sf -o /dev/null -X PUT "$GW/api/v1/merchants/me/kyc" -H "Authorization: Bearer $GV_TOKEN" \
+    -H 'Content-Type: application/json' -d "$(kyc_json 'GREEN VALLEY HOSPITAL PRIVATE LIMITED')" \
+    && echo "Green Valley Hospital is waiting for KYC review (operations view)."
+else
+  echo "Mailpit not reachable: Green Valley Hospital stays at the email verification step."
+fi
 TOKEN=$(curl -sf -u "$KEY_ID:$KEY_SECRET" -d grant_type=client_credentials "$GW/oauth2/token" | jq -r .access_token)
 AUTH=(-H "Authorization: Bearer $TOKEN")
 source scripts/lib/merchant.sh

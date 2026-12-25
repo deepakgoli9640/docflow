@@ -117,12 +117,44 @@ grant_type=client_credentials
 GET {{gw}}/api/v1/admin/merchants?status=PENDING_ACTIVATION&page=0&size=20&sort=createdAt,desc
 Authorization: Bearer {{opsToken}}
 
-### 11. Activate
+### 11a. Verify the email (code from the email; locally in Mailpit http://localhost:8025)
+POST {{gw}}/api/v1/merchants/me/email-verification/confirm
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "code": "123456" }
+
+### 11b. Submit KYC (account numbers ending 0000 fail the bank check, ending 1111 are someone else's)
+PUT {{gw}}/api/v1/merchants/me/kyc
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "businessType": "PRIVATE_LIMITED",
+  "pan": "AAACC1234K",
+  "gstin": "29AAACC1234K1Z5",
+  "registrationNumber": "KA/BLR/CE/2019/0042",
+  "authorisedSignatory": { "name": "Dr. Asha Rao", "designation": "Director" },
+  "bankAccount": { "accountHolderName": "CITY HOSPITAL PRIVATE LIMITED", "accountNumber": "50100012345678", "ifsc": "HDFC0001234" }
+}
+
+### 11c. KYC review queue (oldest first)
+GET {{gw}}/api/v1/admin/merchants?kycStatus=SUBMITTED&sort=updatedAt,asc
+Authorization: Bearer {{opsToken}}
+
+### 11d. Approve KYC: activates the hospital (or POST .../kyc/reject with a reason)
+POST {{gw}}/api/v1/admin/merchants/{{merchantId}}/kyc/approve
+Authorization: Bearer {{opsToken}}
+Content-Type: application/json
+
+{ "reason": "Documents match the registry; bank account verified" }
+
+### 11e. Activate without KYC (audited override, e.g. KYC done on paper)
 POST {{gw}}/api/v1/admin/merchants/{{merchantId}}/activate
 Authorization: Bearer {{opsToken}}
 Content-Type: application/json
 
-{ "reason": "KYC documents verified" }
+{ "reason": "KYC verified on paper", "overrideOnboarding": true }
 
 ### 12. Suspend (new tokens are refused immediately)
 POST {{gw}}/api/v1/admin/merchants/{{merchantId}}/suspend

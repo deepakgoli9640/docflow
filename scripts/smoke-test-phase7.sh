@@ -24,7 +24,7 @@ new_hospital() { # prints "merchantId keyId keySecret"
   echo "$(jq -r .merchant.id <<<"$reg") $(jq -r .apiKey.keyId <<<"$reg") $(jq -r .apiKey.keySecret <<<"$reg")"
 }
 OPS=$(curl -s -u "ops-console:$OPS_SECRET" -d grant_type=client_credentials "$GW/oauth2/token" | jq -r .access_token)
-activate() { curl -s -o /dev/null -X POST -H "Authorization: Bearer $OPS" -H 'Content-Type: application/json' -d '{"reason":"ok"}' \
+activate() { curl -s -o /dev/null -X POST -H "Authorization: Bearer $OPS" -H 'Content-Type: application/json' -d '{"reason":"Test setup: onboarding skipped","overrideOnboarding":true}' \
   "$GW/api/v1/admin/merchants/$1/activate"; }
 token() { curl -s -u "$1:$2" -d grant_type=client_credentials "$GW/oauth2/token" | jq -r .access_token; }
 

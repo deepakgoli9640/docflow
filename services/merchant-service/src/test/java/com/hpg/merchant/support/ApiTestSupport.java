@@ -2,9 +2,11 @@ package com.hpg.merchant.support;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.ResultActions;
 
 import java.util.Map;
 import java.util.UUID;
@@ -58,6 +60,13 @@ public final class ApiTestSupport {
 
     public String serviceToken() throws Exception {
         return token("notification-service", "test-notification-secret");
+    }
+
+    public ResultActions activateWithOverride(String opsToken, UUID merchantId) throws Exception {
+        return mvc.perform(post("/api/v1/admin/merchants/{id}/activate", merchantId)
+                .header(HttpHeaders.AUTHORIZATION, bearer(opsToken))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"reason\":\"Test: onboarding checks skipped\",\"overrideOnboarding\":true}"));
     }
 
     public static String bearer(String token) {

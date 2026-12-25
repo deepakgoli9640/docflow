@@ -5,6 +5,7 @@ import {
   fields, card, stat, timeline, toast, drawer, confirmDialog, formDialog, emptyState,
 } from '../ui.js';
 import { navigate, pageHeader } from '../router.js';
+import { opsReviewSection } from './onboarding.js';
 
 const MERCHANT_STATUSES = ['PENDING_ACTIVATION', 'ACTIVE', 'SUSPENDED', 'DEACTIVATED'];
 
@@ -12,9 +13,10 @@ const MERCHANT_STATUSES = ['PENDING_ACTIVATION', 'ACTIVE', 'SUSPENDED', 'DEACTIV
 export async function overview(main) {
   clear(main, pageHeader('Operations overview', 'Hospitals, delivery failures and ledger health at a glance.'), spinner());
   const count = (path, query) => get(path, { ...query, size: 1 }).then((p) => p.page.totalElements).catch(() => '—');
-  const [active, pending, suspended, dead, integrity, pendingList, recon] = await Promise.all([
+  const [active, pending, kycWaiting, suspended, dead, integrity, pendingList, recon] = await Promise.all([
     count('/api/v1/admin/merchants', { status: 'ACTIVE' }),
     count('/api/v1/admin/merchants', { status: 'PENDING_ACTIVATION' }),
+    count('/api/v1/admin/merchants', { kycStatus: 'SUBMITTED' }),
     count('/api/v1/admin/merchants', { status: 'SUSPENDED' }),
     count('/api/v1/admin/notifications', { status: 'DEAD' }),
     get('/api/v1/admin/ledger/integrity').catch((e) => e),
@@ -25,7 +27,8 @@ export async function overview(main) {
     pageHeader('Operations overview', 'Hospitals, delivery failures and ledger health at a glance.'),
     h('div', { class: 'stats' },
       stat('Active hospitals', active),
-      stat('Awaiting activation', pending, pending ? h('a', { href: '#/merchants?status=PENDING_ACTIVATION' }, 'Review →') : null),
+      stat('KYC to review', kycWaiting, kycWaiting ? h('a', { href: '#/kyc' }, 'Review →') : 'None waiting'),
+      stat('Onboarding', pending, pending ? h('a', { href: '#/merchants?status=PENDING_ACTIVATION' }, 'Not live yet →') : null),
       stat('Suspended', suspended),
       stat('Failed notifications', dead, dead ? h('a', { href: '#/notifications' }, 'Review →') : 'None'),
       stat('Ledger', integrity instanceof Error ? 'Unavailable' : integrity.healthy ? 'Healthy' : 'Check needed',
@@ -35,7 +38,7 @@ export async function overview(main) {
     integrity instanceof Error ? errorBox(integrity)
       : !integrity.healthy && h('div', { class: 'alert alert-error' }, h('strong', {}, 'Ledger integrity check failed'),
         h('p', {}, 'Open the Ledger page for the failing checks.')),
-    card('Waiting for activation', merchantsTable(pendingList.content, 'No hospitals are waiting.')));
+    card('Still onboarding', merchantsTable(pendingList.content, 'No hospitals are onboarding.')));
 }
 
 // ============================================================ Hospitals
@@ -44,6 +47,8 @@ function merchantsTable(rows, empty = 'No hospitals match.') {
     { label: 'Hospital', value: (m) => h('span', { class: 'strong' }, m.displayName) },
     { label: 'Legal name', value: (m) => m.legalName },
     { label: 'Status', value: (m) => badge(m.status) },
+    { label: 'Email', value: (m) => (m.emailVerified ? 'Verified' : 'Not verified') },
+    { label: 'KYC', value: (m) => badge(m.kycStatus) },
     { label: 'Contact', value: (m) => m.contactEmail },
     { label: 'Registered', value: (m) => h('span', { title: dateTime(m.createdAt) }, relative(m.createdAt)) },
   ], rows, { onRowClick: (m) => merchantDrawer(m.id), empty });
@@ -67,6 +72,29 @@ export async function merchants(main, params) {
   await reload();
 }
 
+// ============================================================ KYC review queue
+export async function kycQueue(main, params) {
+  const state = { page: 0 };
+  const results = h('div');
+  const reload = async () => {
+    clear(results, spinner());
+    try {
+      const data = await get('/api/v1/admin/merchants', { kycStatus: 'SUBMITTED', sort: 'updatedAt,asc', page: state.page, size: 20 });
+      clear(results, table([
+        { label: 'Hospital', value: (m) => h('span', { class: 'strong' }, m.displayName) },
+        { label: 'Legal name', value: (m) => m.legalName },
+        { label: 'Contact', value: (m) => m.contactEmail },
+        { label: 'Waiting since', value: (m) => h('span', { title: dateTime(m.updatedAt) }, relative(m.updatedAt)) },
+      ], data.content, { onRowClick: (m) => merchantDrawer(m.id, reload), empty: 'No KYC is waiting for review.' }),
+      pager(data.page, (p) => { state.page = p; reload(); }));
+    } catch (e) { clear(results, errorBox(e)); }
+  };
+  clear(main, pageHeader('KYC review', 'Hospitals that verified their email and submitted KYC, oldest first. '
+    + 'Approving activates the hospital.'), results);
+  if (params.get('id')) merchantDrawer(params.get('id'), reload);
+  await reload();
+}
+
 function merchantDrawer(id, onChange) {
   drawer('Hospital', async (ctx) => {
     const [m, config, balance] = await Promise.all([
@@ -83,8 +111,21 @@ function merchantDrawer(id, onChange) {
     { variant: danger ? 'danger' : 'primary' });
 
     const actions = [];
-    if (['PENDING_ACTIVATION', 'SUSPENDED'].includes(m.status)) {
-      actions.push(changeStatus('activate', 'Activate', 'The hospital can sign in and take payments again.', false));
+    if (m.status === 'SUSPENDED') {
+      actions.push(changeStatus('activate', 'Reactivate', 'The hospital can sign in and take payments again.', false));
+    }
+    if (m.status === 'PENDING_ACTIVATION') {
+      // Normally a hospital goes live by KYC approval (below). This is the audited manual override.
+      actions.push(button('Activate without KYC…', () => confirmDialog(`Activate without KYC: ${m.displayName}`,
+        'Skips email verification and KYC approval. Use only when KYC was completed outside HPG (e.g. on paper). '
+        + 'The override and the skipped steps are written to the audit log.',
+        async (v) => {
+          const { data } = await api(`/api/v1/admin/merchants/${id}/activate`, { method: 'POST',
+            body: { reason: v.reason, overrideOnboarding: true } });
+          toast(`${data.displayName} is now ${humanize(data.status).toLowerCase()}`);
+          ctx.refresh(); onChange?.();
+        }, { confirmLabel: 'Activate anyway', danger: true, reason: 'Why is KYC being skipped? (audited)' }),
+      { variant: 'ghost' }));
     }
     if (m.status === 'ACTIVE') {
       actions.push(changeStatus('suspend', 'Suspend', 'New sign-ins are refused immediately, and existing sessions are blocked within seconds.', true));
@@ -96,6 +137,8 @@ function merchantDrawer(id, onChange) {
     return h('div', { class: 'stack' },
       h('div', { class: 'detail-hero' }, h('p', { class: 'hero-amount small-hero' }, m.displayName), badge(m.status)),
       h('div', { class: 'actions' }, actions),
+      await opsReviewSection(id, ctx, onChange).catch((e) => errorBox(e)),
+      h('h3', {}, 'Details'),
       fields([
         ['Legal name', m.legalName],
         ['Merchant ID', h('code', {}, m.id)],

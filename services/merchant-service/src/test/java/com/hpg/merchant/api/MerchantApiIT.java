@@ -132,7 +132,7 @@ class MerchantApiIT {
             RegisteredMerchant m = api.register(uniqueEmail());
             List<String> actions = jdbc.queryForList(
                     "SELECT action FROM merchant_audit_log WHERE merchant_id = ? ORDER BY id", String.class, m.id());
-            assertThat(actions).containsExactly("MERCHANT_REGISTERED");
+            assertThat(actions).containsExactly("MERCHANT_REGISTERED", "EMAIL_VERIFICATION_SENT");
         }
     }
 
@@ -251,7 +251,11 @@ class MerchantApiIT {
             RegisteredMerchant m = api.register(uniqueEmail());
             String ops = api.opsToken();
 
-            changeStatus(ops, m.id(), "activate").andExpect(status().isOk())
+            // Never active and onboarding not finished: refused unless operations override the checks.
+            changeStatus(ops, m.id(), "activate").andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.errorCode").value("ONBOARDING_INCOMPLETE"))
+                    .andExpect(jsonPath("$.missingSteps[0]").value("EMAIL_VERIFIED"));
+            api.activateWithOverride(ops, m.id()).andExpect(status().isOk())
                     .andExpect(jsonPath("$.status").value("ACTIVE"));
             changeStatus(ops, m.id(), "activate").andExpect(status().isConflict())
                     .andExpect(jsonPath("$.errorCode").value("INVALID_STATE_TRANSITION"));
@@ -268,8 +272,11 @@ class MerchantApiIT {
 
             List<String> actions = jdbc.queryForList(
                     "SELECT action FROM merchant_audit_log WHERE merchant_id = ? ORDER BY id", String.class, m.id());
-            assertThat(actions).containsExactly("MERCHANT_REGISTERED", "MERCHANT_STATUS_CHANGED",
-                    "MERCHANT_STATUS_CHANGED", "MERCHANT_STATUS_CHANGED");
+            assertThat(actions).containsExactly("MERCHANT_REGISTERED", "EMAIL_VERIFICATION_SENT",
+                    "MERCHANT_STATUS_CHANGED", "MERCHANT_STATUS_CHANGED", "MERCHANT_STATUS_CHANGED");
+            String override = jdbc.queryForObject("SELECT details->>'onboardingOverride' FROM merchant_audit_log "
+                    + "WHERE merchant_id = ? AND action = 'MERCHANT_STATUS_CHANGED' ORDER BY id LIMIT 1", String.class, m.id());
+            assertThat(override).isEqualTo("true");
         }
 
         @Test

@@ -254,6 +254,20 @@ TOKEN=$(curl -s -u "<keyId>:<keySecret>" -d grant_type=client_credentials $GW/oa
 curl -s -H "Authorization: Bearer $TOKEN" $GW/api/v1/merchants/me | jq
 ```
 
+### Onboard a hospital the real way
+
+A new hospital is not live at once. It registers, verifies its email with a 6-digit code, submits KYC
+(PAN, GSTIN, registration number, bank account, which is checked by a simulated Rs 1 "penny drop"), and
+operations approve it, which activates it. Try it in any of three ways:
+
+- Dashboard http://localhost:8090 → **Register and start onboarding**. Read the code in Mailpit
+  (http://localhost:8025), fill in KYC, then sign in as Operations → **KYC review** → Approve.
+- Postman folder *A. Hospital onboarding* (reads the code from Mailpit by itself).
+- `./scripts/smoke-test-onboarding.sh` (every step, including the failure cases).
+
+Rules, data and the interview answer: [docs/14-merchant-onboarding.md](docs/14-merchant-onboarding.md).
+Test scripts skip onboarding with `"overrideOnboarding": true` on `/activate` (audited).
+
 More requests: [samples/http/merchant.http](samples/http/merchant.http),
 [samples/http/payment.http](samples/http/payment.http),
 [samples/http/refund-transaction-notification.http](samples/http/refund-transaction-notification.http),
