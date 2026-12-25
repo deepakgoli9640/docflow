@@ -78,6 +78,24 @@ services:
       retries: 12
     mem_limit: 640m
 
+  # Kafka UI (optional, profile "kafka-ui"): browse topics, messages (the outbox events), consumer groups and their
+  # lag at http://localhost:8089. Read-only: it cannot produce, delete or change anything.
+  kafka-ui:
+    image: kafbat/kafka-ui:v1.4.2
+    profiles: [kafka-ui]
+    environment:
+      KAFKA_CLUSTERS_0_NAME: hpg-local
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:19092
+      KAFKA_CLUSTERS_0_READONLY: "true"
+      DYNAMIC_CONFIG_ENABLED: "false"
+      JAVA_OPTS: "-Xmx256m -XX:+UseSerialGC"
+    ports:
+      - "127.0.0.1:8089:8080"
+    # No depends_on: Kafka is in the infra profile, and depending on it would make
+    # "--profile kafka-ui up -d kafka-ui" invalid on its own. Kafka UI retries until Kafka is up.
+    restart: unless-stopped
+    mem_limit: 512m
+
   mailpit:
     image: axllent/mailpit:v1.21
     profiles: [notify]

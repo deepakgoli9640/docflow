@@ -110,6 +110,14 @@ then run `wsl --shutdown` and start Docker Desktop again (this limit suits the l
 To try the other services, run their tests one module at a time (`mvnw.cmd -pl services/refund-service -am verify`)
 or use a cloud machine (GitHub Codespaces, or the public demo server below).
 
+### See the Kafka messages
+
+Double-click **`kafka-ui.bat`** (or run `docker compose -f deploy/docker-compose.yml --profile kafka-ui up -d kafka-ui`)
+with the project running, then open http://localhost:8089. Under **Topics**, open `payment.events.v1` (or any
+`*.events.v1` topic) → **Messages** to see each event the outbox relay published: the key (the payment id), the
+envelope (eventId, eventType, producer, correlationId, causationId, traceparent) and the payload. **Consumers** shows
+each consumer group and how far behind it is (lag). It is read-only and uses about 300 MB; `stop-hpg.bat` stops it.
+
 ### Share it on the internet from your PC
 
 With the project running, double-click **`share-hpg.bat`**. It installs
@@ -218,6 +226,7 @@ docker compose -f deploy/docker-compose.yml --profile '*' down
 | http://localhost:8085/swagger-ui.html | notification-service OpenAPI / Swagger UI |
 | http://localhost:8086/swagger-ui.html | reconciliation-service OpenAPI / Swagger UI |
 | http://localhost:8025 | Mailpit: every email the system sends locally |
+| http://localhost:8089 | Kafka UI (`kafka-ui` profile; `kafka-ui.bat` on Windows): topics, every event the outbox relay sent, consumer groups and lag. Read-only |
 | http://localhost:8090/auth/admin | Keycloak admin console (`auth` profile; user `admin`, password `KC_BOOTSTRAP_ADMIN_PASSWORD` in deploy/env/.env) |
 | http://localhost:3000 | Grafana (`obs` profile): payments, provider, event pipeline, recon & ledger dashboards |
 | http://localhost:9090 | Prometheus (`obs` profile): targets and alert rules |
