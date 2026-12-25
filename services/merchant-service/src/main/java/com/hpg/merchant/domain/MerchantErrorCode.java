@@ -14,7 +14,21 @@ public enum MerchantErrorCode implements ErrorCode {
     LIMIT_EXCEEDS_PLATFORM_MAXIMUM(422, "Configured value exceeds the platform maximum"),
     INVALID_LIMITS(422, "Configured limits are inconsistent"),
     UNSUPPORTED_CURRENCY(422, "Currency is not supported"),
-    INVALID_WEBHOOK_URL(422, "Webhook URL is not allowed");
+    INVALID_WEBHOOK_URL(422, "Webhook URL is not allowed"),
+    EMAIL_ALREADY_VERIFIED(409, "The contact email is already verified"),
+    VERIFICATION_CODE_INVALID(422, "The verification code is wrong"),
+    VERIFICATION_CODE_EXPIRED(422, "The verification code has expired"),
+    VERIFICATION_CODE_LOCKED(409, "Too many wrong codes; request a new code"),
+    VERIFICATION_RESEND_TOO_SOON(429, "A code was sent moments ago; wait before asking again"),
+    VERIFICATION_SEND_LIMIT(429, "Too many codes requested; try again later"),
+    EMAIL_NOT_VERIFIED(409, "Verify the contact email first"),
+    KYC_NOT_FOUND(404, "No KYC details have been submitted"),
+    KYC_NOT_ALLOWED(409, "KYC can only be submitted while the merchant is pending activation"),
+    KYC_ALREADY_APPROVED(409, "KYC is already approved"),
+    KYC_NOT_IN_REVIEW(409, "KYC is not waiting for review"),
+    INVALID_KYC_DETAILS(422, "The KYC details are inconsistent"),
+    BANK_ACCOUNT_NOT_VERIFIED(409, "The bank account check did not pass"),
+    ONBOARDING_INCOMPLETE(409, "Onboarding is not complete");
 
     private final int httpStatus;
     private final String title;

@@ -70,7 +70,7 @@ export function setup() {
     }
     if (reg.status !== 201) throw new Error(`registration failed: ${reg.status} ${reg.body}`);
     const r = reg.json();
-    http.post(`${GW}/api/v1/admin/merchants/${r.merchant.id}/activate`, JSON.stringify({ reason: 'load test' }),
+    http.post(`${GW}/api/v1/admin/merchants/${r.merchant.id}/activate`, JSON.stringify({ reason: 'load test', overrideOnboarding: true }),
       { headers: { Authorization: `Bearer ${ops}`, 'Content-Type': 'application/json' } });
     const token = http.post(`${GW}/oauth2/token`, { grant_type: 'client_credentials' },
       { headers: basic(r.apiKey.keyId, r.apiKey.keySecret) }).json('access_token');

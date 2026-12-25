@@ -4,6 +4,7 @@ import { oidcAvailable } from './oidc.js';
 import { h, clear, errorBox, button } from './ui.js';
 import * as hospital from './views/hospital.js';
 import * as admin from './views/admin.js';
+import * as onboarding from './views/onboarding.js';
 import { reconciliation } from './views/reconciliation.js';
 
 const root = document.getElementById('app');
@@ -11,6 +12,7 @@ const root = document.getElementById('app');
 const NAV = {
   MERCHANT: [
     ['overview', 'Overview', hospital.overview],
+    ['onboarding', 'Onboarding', onboarding.onboarding],
     ['payments', 'Payments', hospital.payments],
     ['refunds', 'Refunds', hospital.refunds],
     ['disputes', 'Disputes', hospital.disputes],
@@ -21,6 +23,7 @@ const NAV = {
   OPS: [
     ['overview', 'Overview', admin.overview],
     ['merchants', 'Hospitals', admin.merchants],
+    ['kyc', 'KYC review', admin.kycQueue],
     ['refunds', 'Refunds', admin.refunds],
     ['notifications', 'Notifications', admin.notifications],
     ['reconciliation', 'Reconciliation', reconciliation],
@@ -35,7 +38,7 @@ function route() {
 
 function render() {
   const s = auth.session;
-  if (!s) return renderSignIn();
+  if (!s) return route().page === 'register' ? onboarding.registerPage(root) : renderSignIn();
   const items = NAV[s.role];
   const { page, params } = route();
   const current = items.find(([id]) => id === page) || items[0];
@@ -109,7 +112,8 @@ function renderSignIn() {
       notice && h('div', { class: 'alert' }, notice),
       sso,
       form,
-      h('p', { class: 'muted small' }, 'Your secret is sent only to the gateway token endpoint and kept in memory, never stored.'))));
+      h('p', { class: 'muted small' }, 'Your secret is sent only to the gateway token endpoint and kept in memory, never stored.'),
+      h('p', { class: 'small' }, 'New hospital? ', h('a', { href: '#/register' }, 'Register and start onboarding')))));
   oidcAvailable().then((ok) => {
     if (!ok) return;
     clear(sso,

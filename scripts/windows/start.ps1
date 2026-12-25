@@ -113,13 +113,12 @@ Write-Host ''
 Write-Host '  Dashboard        http://localhost:8090'
 Write-Host '  API gateway      http://localhost:8080'
 Write-Host '  Swagger (pay)    http://localhost:8082/swagger-ui.html'
+Write-Host '  Emails (Mailpit) http://localhost:8025   (verification codes, receipts)'
 if ($Lite) {
     Write-Host ''
     Write-Host 'LITE mode: payments, checkout, hospitals and API keys work. Refunds, Transactions,'
     Write-Host 'Notifications and Reconciliation pages show errors because those services are not running.'
     Write-Host 'If the laptop gets slow, limit Docker''s memory: see "Low-memory laptops" in README.md.'
-} else {
-    Write-Host '  Emails (Mailpit) http://localhost:8025'
 }
 Write-Host ''
 Write-Host 'Sign in to the dashboard as Operations with:'

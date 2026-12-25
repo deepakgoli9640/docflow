@@ -39,7 +39,7 @@ REG=$(curl -s -X POST "$GW/api/v1/merchants" -H 'Content-Type: application/json'
 MID=$(jq -r .merchant.id <<<"$REG"); KEY_ID=$(jq -r .apiKey.keyId <<<"$REG"); KEY_SECRET=$(jq -r .apiKey.keySecret <<<"$REG")
 OPS=$(curl -s -u "ops-console:$OPS_SECRET" -d grant_type=client_credentials "$GW/oauth2/token" | jq -r .access_token)
 curl -s -o /dev/null -X POST -H "Authorization: Bearer $OPS" -H 'Content-Type: application/json' \
-  -d '{"reason":"chaos"}' "$GW/api/v1/admin/merchants/$MID/activate"
+  -d '{"reason":"chaos test setup","overrideOnboarding":true}' "$GW/api/v1/admin/merchants/$MID/activate"
 TOKEN=$(curl -s -u "$KEY_ID:$KEY_SECRET" -d grant_type=client_credentials "$GW/oauth2/token" | jq -r .access_token)
 GW=$GW TOKEN=$TOKEN OPS=$OPS source scripts/lib/merchant.sh
 wait_until_payable AUTO

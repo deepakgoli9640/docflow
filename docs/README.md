@@ -39,6 +39,7 @@ textbook (PDF) that explains every feature with everyday stories, then come back
 | 11 | [Failure scenarios](11-failure-scenarios.md) | The 10 required failure scenarios and how each is handled and tested |
 | 12 | [Deployment & local dev](12-deployment-local-dev.md) | Docker Compose profiles for an 8 GB laptop, CI/CD |
 | 13 | [Implementation plan](13-implementation-plan.md) | Phases 2–8, deliverables, exit criteria |
+| 14 | [Hospital onboarding](14-merchant-onboarding.md) | Email OTP, KYC, bank account check, operations review, interview answer |
 | — | [Load test report](load-test-report.md) | Measured latency and throughput, bottleneck, how to raise it |
 | — | [Interview guide](interview-guide.md) | Pitch, deep dives, likely questions, honest limitations |
 | — | [GitHub Codespaces](codespaces.md) | A codespace that sets itself up and starts HPG; Postman from the codespace or your own computer |

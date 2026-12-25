@@ -1,6 +1,11 @@
 package com.hpg.merchant.api;
 
+import com.hpg.merchant.api.dto.ActivateRequest;
 import com.hpg.merchant.api.dto.ConfigurationResponse;
+import com.hpg.merchant.api.dto.KycResponse;
+import com.hpg.merchant.api.dto.OnboardingResponse;
+import com.hpg.merchant.application.KycService;
+import com.hpg.merchant.domain.KycStatus;
 import com.hpg.merchant.application.MerchantConfigurationService;
 import com.hpg.merchant.application.MerchantSnapshotBackfill;
 
@@ -29,7 +34,7 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/admin/merchants")
-@Tag(name = "Merchant administration (OPS)", description = "Activation, suspension and listing")
+@Tag(name = "Merchant administration (OPS)", description = "KYC review, activation, suspension and listing")
 public class MerchantAdminController {
 
     private static final Set<String> SORTABLE = Set.of("createdAt", "updatedAt", "legalName", "status");
@@ -37,12 +42,14 @@ public class MerchantAdminController {
     private final MerchantOnboardingService onboarding;
     private final MerchantConfigurationService configurations;
     private final MerchantSnapshotBackfill snapshots;
+    private final KycService kyc;
 
     public MerchantAdminController(MerchantOnboardingService onboarding, MerchantConfigurationService configurations,
-            MerchantSnapshotBackfill snapshots) {
+            MerchantSnapshotBackfill snapshots, KycService kyc) {
         this.onboarding = onboarding;
         this.configurations = configurations;
         this.snapshots = snapshots;
+        this.kyc = kyc;
     }
 
     @PostMapping("/snapshots/republish")
@@ -53,11 +60,13 @@ public class MerchantAdminController {
     }
 
     @GetMapping
-    @Operation(summary = "List merchants", description = "Sortable by: createdAt, updatedAt, legalName, status")
+    @Operation(summary = "List merchants", description = "Sortable by: createdAt, updatedAt, legalName, status. "
+            + "kycStatus=SUBMITTED&sort=updatedAt,asc is the KYC review queue, oldest first.")
     public PageResponse<MerchantResponse> list(@RequestParam(required = false) MerchantStatus status,
+            @RequestParam(required = false) KycStatus kycStatus,
             @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
         SortValidator.requireAllowed(pageable, SORTABLE);
-        return PageResponse.from(onboarding.list(status, pageable), MerchantResponse::from);
+        return PageResponse.from(onboarding.list(status, kycStatus, pageable), MerchantResponse::from);
     }
 
     @GetMapping("/{merchantId}")
@@ -72,10 +81,38 @@ public class MerchantAdminController {
         return ConfigurationResponse.from(configurations.getForOps(merchantId));
     }
 
+    @GetMapping("/{merchantId}/onboarding")
+    @Operation(summary = "A merchant's onboarding checklist")
+    public OnboardingResponse onboarding(@PathVariable UUID merchantId) {
+        return OnboardingResponse.from(kyc.progress(merchantId));
+    }
+
+    @GetMapping("/{merchantId}/kyc")
+    @Operation(summary = "A merchant's KYC submission", description = "PAN and GSTIN in full, to compare with "
+            + "the documents; the bank account number only as its last four digits.")
+    public KycResponse kyc(@PathVariable UUID merchantId) {
+        return KycResponse.forOps(kyc.getForOps(merchantId));
+    }
+
+    @PostMapping("/{merchantId}/kyc/approve")
+    @Operation(summary = "Approve KYC and activate the merchant",
+            description = "Needs a verified email and a passed bank account check. The reason is the reviewer's note.")
+    public MerchantResponse approveKyc(@PathVariable UUID merchantId, @Valid @RequestBody StatusChangeRequest request) {
+        return MerchantResponse.from(kyc.approve(merchantId, request.reason()));
+    }
+
+    @PostMapping("/{merchantId}/kyc/reject")
+    @Operation(summary = "Reject KYC", description = "The reason tells the hospital what to fix; it can resubmit.")
+    public MerchantResponse rejectKyc(@PathVariable UUID merchantId, @Valid @RequestBody StatusChangeRequest request) {
+        return MerchantResponse.from(kyc.reject(merchantId, request.reason()));
+    }
+
     @PostMapping("/{merchantId}/activate")
-    @Operation(summary = "Activate (or reactivate a suspended) merchant")
-    public MerchantResponse activate(@PathVariable UUID merchantId, @Valid @RequestBody StatusChangeRequest request) {
-        return MerchantResponse.from(onboarding.activate(merchantId, request.reason()));
+    @Operation(summary = "Activate (or reactivate a suspended) merchant",
+            description = "A merchant that was never active must have finished onboarding (use kyc/approve), "
+                    + "unless overrideOnboarding is true; the override is audited.")
+    public MerchantResponse activate(@PathVariable UUID merchantId, @Valid @RequestBody ActivateRequest request) {
+        return MerchantResponse.from(onboarding.activate(merchantId, request.reason(), request.overrideOnboarding()));
     }
 
     @PostMapping("/{merchantId}/suspend")

@@ -24,7 +24,9 @@ class MerchantConfigurationValidationTest {
             new MerchantProperties.Limits(new BigDecimal("1.00"), new BigDecimal("500000.00"),
                     new BigDecimal("5000000.00"), 5, 1440, 5, 180),
             new MerchantProperties.Defaults(Set.of("CARD", "UPI"), "AUTO", new BigDecimal("1.00"),
-                    new BigDecimal("200000.00"), new BigDecimal("1000000.00"), 60, 3, 180, true, false));
+                    new BigDecimal("200000.00"), new BigDecimal("1000000.00"), 60, 3, 180, true, false),
+            new MerchantProperties.Onboarding(java.time.Duration.ofMinutes(10), 5, java.time.Duration.ofSeconds(60), 5,
+                    java.time.Duration.ofHours(1), "onboarding@hpg.local", "http://localhost:8090"));
 
     private final MerchantConfigurationService service = new MerchantConfigurationService(
             mock(com.hpg.merchant.infrastructure.persistence.MerchantConfigurationRepository.class),

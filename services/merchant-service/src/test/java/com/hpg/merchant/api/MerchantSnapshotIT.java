@@ -72,7 +72,7 @@ class MerchantSnapshotIT {
         var m = api.register("billing+" + UUID.randomUUID() + "@hospital.example");
         String ops = api.opsToken();
         mvc.perform(post("/api/v1/admin/merchants/{id}/activate", m.id()).header(HttpHeaders.AUTHORIZATION, bearer(ops))
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"KYC ok\"}"))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"KYC ok\",\"overrideOnboarding\":true}"))
                 .andExpect(status().isOk());
         String token = api.token(m.keyId(), m.keySecret());
         mvc.perform(patch("/api/v1/merchants/me").header(HttpHeaders.AUTHORIZATION, bearer(token))

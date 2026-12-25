@@ -180,7 +180,7 @@ public class LoadTest {
         String merchantId = m.group(1);
         http.send(HttpRequest.newBuilder(URI.create(gateway + "/api/v1/admin/merchants/" + merchantId + "/activate"))
                 .header("Authorization", "Bearer " + ops).header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString("{\"reason\":\"load test\"}")).build(),
+                .POST(HttpRequest.BodyPublishers.ofString("{\"reason\":\"load test\",\"overrideOnboarding\":true}")).build(),
                 HttpResponse.BodyHandlers.discarding());
         String token = token(field(body, "keyId"), field(body, "keySecret"));
         // Activation reaches payment-service asynchronously (merchant.snapshots.v1): wait until it accepts payments.

@@ -70,6 +70,14 @@
       "value": ""
     },
     {
+      "key": "contactEmail",
+      "value": ""
+    },
+    {
+      "key": "emailCode",
+      "value": ""
+    },
+    {
       "key": "hospitalKeyId",
       "value": ""
     },
@@ -188,6 +196,10 @@
     {
       "key": "simulatorSigningKey",
       "value": "simulated-provider-signing-key"
+    },
+    {
+      "key": "mailpitUrl",
+      "value": "http://localhost:8025"
     }
   ],
   "item": [
@@ -295,7 +307,7 @@
     },
     {
       "name": "A. Hospital onboarding (merchant-service)",
-      "description": "A hospital registers (public), operations activate it, then it manages its profile, configuration,\nAPI keys and webhook secret. Registering stores the new key in hospitalKeyId / hospitalKeySecret, so every\nlater request runs as this test hospital.",
+      "description": "The real onboarding flow, then the hospital's self-service:\n1. Register (public). The hospital gets its API key at once and starts PENDING_ACTIVATION.\n2. Verify the contact email with the 6-digit code that was emailed (read here from Mailpit, http://localhost:8025).\n3. Submit KYC: business type, PAN, GSTIN, registration number, signatory and bank account. The bank account is\n   checked at once (simulated Rs 1 \"penny drop\"): account numbers ending 0000 fail, ending 1111 belong to someone else.\n4. Operations review the KYC and approve it, which activates the hospital. Only then can it take payments.\nRegistering stores the new key in hospitalKeyId / hospitalKeySecret, so every later request runs as this test hospital.",
       "item": [
         {
           "name": "Register a hospital",
@@ -309,6 +321,7 @@
                   "const r = pm.response.json();",
                   "pm.test('pending activation, key shown once', () => { pm.expect(r.merchant.status).to.eql('PENDING_ACTIVATION'); pm.expect(r.apiKey.keySecret).to.be.a('string'); });",
                   "pm.collectionVariables.set('merchantId', r.merchant.id);",
+                  "pm.collectionVariables.set('contactEmail', r.merchant.contactEmail);",
                   "pm.collectionVariables.set('hospitalKeyId', r.apiKey.keyId);",
                   "pm.collectionVariables.set('hospitalKeySecret', r.apiKey.keySecret);",
                   "pm.collectionVariables.unset('hospitalToken');"
@@ -352,17 +365,15 @@
           "_postman_id": "0a28a25c-278e-56d3-8e91-a90d89df622b"
         },
         {
-          "name": "Activate the hospital (OPS)",
+          "name": "Activation is refused until onboarding is done (409)",
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('HTTP 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
-                  "pm.test('ACTIVE', () => pm.expect(pm.response.json().status).to.eql('ACTIVE'));",
-                  "pm.collectionVariables.unset('hospitalToken');",
-                  "setTimeout(() => {}, 4000); // give Kafka a moment to carry the event to the next service"
+                  "pm.test('HTTP 409', () => pm.expect(pm.response.code).to.be.oneOf([409]));",
+                  "pm.test('ONBOARDING_INCOMPLETE', () => pm.expect(pm.response.json().errorCode).to.eql('ONBOARDING_INCOMPLETE'));"
                 ]
               }
             }
@@ -389,7 +400,7 @@
                 "activate"
               ]
             },
-            "description": "Operations only. A reason is required and audited. Payments are refused (MERCHANT_NOT_ACTIVE) until this.",
+            "description": "A hospital that was never active needs a verified email and approved KYC. Operations can still force it with \"overrideOnboarding\": true (for KYC done on paper); the override is written to the audit log.",
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -402,7 +413,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"reason\": \"KYC verified\"\n}",
+              "raw": "{\n  \"reason\": \"Trying to skip onboarding\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -410,7 +421,434 @@
               }
             }
           },
-          "_postman_id": "b779246c-3316-5927-9be7-b9958b93076e"
+          "_postman_id": "3075c7f3-f8f0-5ca7-8c1b-2fa937d316cc"
+        },
+        {
+          "name": "My onboarding checklist",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('next: verify email', () => pm.expect(pm.response.json().nextStep).to.eql('EMAIL_VERIFIED'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/merchants/me/onboarding",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "merchants",
+                "me",
+                "onboarding"
+              ]
+            },
+            "description": "Steps done, the next step, a plain-language nextAction and waitingOn (MERCHANT, OPERATIONS or NOBODY).",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{hospitalToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "_postman_id": "a5e9c5f1-56cd-5abb-ac5b-b30e7f245706"
+        },
+        {
+          "name": "Email me a new code (optional)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200 or 429', () => pm.expect(pm.response.code).to.be.oneOf([200, 429]));",
+                  ""
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/merchants/me/email-verification",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "merchants",
+                "me",
+                "email-verification"
+              ]
+            },
+            "description": "The previous code stops working. 429 VERIFICATION_RESEND_TOO_SOON within a minute of the last code (expected when the collection runs straight through); at most 5 codes an hour.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{hospitalToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "_postman_id": "4e979ef0-1a6d-502c-99b1-7f6b96053975"
+        },
+        {
+          "name": "Read the emailed code from Mailpit (local only)",
+          "_postman_id": "72b6d046-ab7e-5e62-9edc-5f70f0e77f18",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "setTimeout(() => {}, 1500); // give Kafka a moment to carry the event to the next service"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200 (is Mailpit running? http://localhost:8025)', () => pm.response.to.have.status(200));",
+                  "const email = pm.collectionVariables.get('contactEmail');",
+                  "const msg = pm.response.json().messages.find(m => (m.To || []).some(t => t.Address === email));",
+                  "pm.test('verification email received', () => pm.expect(msg, 'no email to ' + email).to.exist);",
+                  "const code = msg && (msg.Subject.match(/(\\d{6}) is your HPG verification code/) || [])[1];",
+                  "pm.test('code found in the subject', () => pm.expect(code).to.match(/^\\d{6}$/));",
+                  "pm.collectionVariables.set('emailCode', code);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "auth": {
+              "type": "noauth"
+            },
+            "url": {
+              "raw": "{{mailpitUrl}}/api/v1/messages?limit=50",
+              "host": [
+                "{{mailpitUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "messages"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "50"
+                }
+              ]
+            },
+            "description": "In real life the hospital reads the code in its inbox. Locally every email lands in Mailpit (open http://localhost:8025 to see it); this request finds the newest email to the hospital and saves the code from its subject into emailCode."
+          }
+        },
+        {
+          "name": "Verify my email",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('email verified', () => pm.expect(pm.response.json().emailVerified).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/merchants/me/email-verification/confirm",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "merchants",
+                "me",
+                "email-verification",
+                "confirm"
+              ]
+            },
+            "description": "Wrong code: 422 VERIFICATION_CODE_INVALID with remainingAttempts. Five wrong codes lock it (409); codes expire after 10 minutes (422 VERIFICATION_CODE_EXPIRED).",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{hospitalToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"{{emailCode}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "_postman_id": "3997e3c1-3a29-5748-ab1d-2435120aafe7"
+        },
+        {
+          "name": "Submit KYC (bank account checked at once)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "const k = pm.response.json();",
+                  "pm.test('waiting for review', () => pm.expect(k.status).to.eql('SUBMITTED'));",
+                  "pm.test('bank account verified', () => pm.expect(k.bankAccount.check.status).to.eql('VERIFIED'));",
+                  "pm.test('PAN masked for the hospital', () => pm.expect(k.pan).to.include('*'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/merchants/me/kyc",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "merchants",
+                "me",
+                "kyc"
+              ]
+            },
+            "description": "Needs a verified email. Allowed until KYC is approved (resubmitting replaces it and restarts the review).\n- PAN: 5 letters, 4 digits, 1 letter. GSTIN (optional): state code + the same PAN + 3 characters (422 if it is another PAN).\n- Bank account: the simulated bank check credits Rs 1. Account numbers ending 0000 -> FAILED (no such account);\n  ending 1111 -> NAME_MISMATCH (someone else's account). The holder name must match the legal name\n  (\"Pvt Ltd\" = \"Private Limited\"), otherwise NAME_MISMATCH.\n- PAN, GSTIN and the account number are encrypted in the database; the account is only ever shown as XXXXXX5678.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{hospitalToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"businessType\": \"PRIVATE_LIMITED\",\n  \"pan\": \"AAACP1234K\",\n  \"gstin\": \"29AAACP1234K1Z5\",\n  \"registrationNumber\": \"KA/BLR/CE/2019/0042\",\n  \"authorisedSignatory\": { \"name\": \"Dr. Asha Rao\", \"designation\": \"Director\" },\n  \"bankAccount\": {\n    \"accountHolderName\": \"POSTMAN TEST HOSPITAL PRIVATE LIMITED\",\n    \"accountNumber\": \"50100012345678\",\n    \"ifsc\": \"HDFC0001234\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "_postman_id": "9ceef896-e570-5d0a-b087-aca65a6e3395"
+        },
+        {
+          "name": "KYC review queue (OPS)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('our hospital waits for review', () => pm.expect(pm.response.json().content.map(m => m.id)).to.include(pm.collectionVariables.get('merchantId')));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/merchants?kycStatus=SUBMITTED&sort=updatedAt,asc&size=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "merchants"
+              ],
+              "query": [
+                {
+                  "key": "kycStatus",
+                  "value": "SUBMITTED"
+                },
+                {
+                  "key": "sort",
+                  "value": "updatedAt,asc"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                }
+              ]
+            },
+            "description": "Oldest submission first.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{opsToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "_postman_id": "46d702ec-0219-5aa8-b99b-310836e9e7a3"
+        },
+        {
+          "name": "A hospital's KYC (OPS)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('PAN in full for the reviewer', () => pm.expect(pm.response.json().pan).to.eql('AAACP1234K'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/merchants/{{merchantId}}/kyc",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "merchants",
+                "{{merchantId}}",
+                "kyc"
+              ]
+            },
+            "description": "The reviewer sees PAN and GSTIN in full to compare with the documents, and the bank check result.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{opsToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "_postman_id": "9f3aea8e-ba3a-5c36-8a64-6920f89ad7a8"
+        },
+        {
+          "name": "Approve KYC and activate the hospital (OPS)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('ACTIVE', () => pm.expect(pm.response.json().status).to.eql('ACTIVE'));",
+                  "pm.collectionVariables.unset('hospitalToken');",
+                  "setTimeout(() => {}, 4000); // give Kafka a moment to carry the event to the next service"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/merchants/{{merchantId}}/kyc/approve",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "merchants",
+                "{{merchantId}}",
+                "kyc",
+                "approve"
+              ]
+            },
+            "description": "Approval activates the hospital in the same transaction. Reject instead with POST .../kyc/reject {\"reason\": \"what to fix\"}: the hospital is emailed and can resubmit. Payments are refused (MERCHANT_NOT_ACTIVE) until approval.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{opsToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Documents match the registry; bank account verified\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "_postman_id": "c1cc7128-4b9b-5002-865d-dd9c1948698d"
         },
         {
           "name": "My profile",

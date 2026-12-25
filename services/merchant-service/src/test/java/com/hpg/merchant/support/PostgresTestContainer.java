@@ -3,6 +3,7 @@ package com.hpg.merchant.support;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
@@ -14,6 +15,13 @@ import org.testcontainers.utility.DockerImageName;
  */
 @TestConfiguration(proxyBeanMethods = false)
 public class PostgresTestContainer {
+
+    /** No SMTP in tests: emails are captured so tests can read verification codes. */
+    @Bean
+    @Primary
+    CapturingOnboardingMailer capturingOnboardingMailer() {
+        return new CapturingOnboardingMailer();
+    }
 
     @Bean
     @ServiceConnection

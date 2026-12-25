@@ -10,6 +10,9 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -41,6 +44,13 @@ public class Merchant extends AuditableEntity {
     @Column(name = "status_reason", length = 500)
     private String statusReason;
 
+    @Column(name = "email_verified_at")
+    private Instant emailVerifiedAt;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "kyc_status", nullable = false, length = 20)
+    private KycStatus kycStatus;
+
     protected Merchant() {
         // for JPA
     }
@@ -52,6 +62,7 @@ public class Merchant extends AuditableEntity {
         this.contactEmail = contactEmail;
         this.contactPhone = contactPhone;
         this.status = MerchantStatus.PENDING_ACTIVATION;
+        this.kycStatus = KycStatus.NOT_SUBMITTED;
     }
 
     public static Merchant register(String legalName, String displayName, String contactEmail, String contactPhone) {
@@ -75,6 +86,34 @@ public class Merchant extends AuditableEntity {
         }
         this.status = target;
         this.statusReason = reason;
+    }
+
+    public void markEmailVerified(Instant at) {
+        this.emailVerifiedAt = Objects.requireNonNull(at, "at");
+    }
+
+    public boolean isEmailVerified() {
+        return emailVerifiedAt != null;
+    }
+
+    /** Only KYC code moves this; the rules about when it may move live in the KYC service. */
+    public void changeKycStatus(KycStatus kycStatus) {
+        this.kycStatus = Objects.requireNonNull(kycStatus, "kycStatus");
+    }
+
+    /**
+     * What still stands between a pending merchant and activation, in the order the merchant must do it.
+     * Empty once the email is verified and KYC is approved.
+     */
+    public List<OnboardingStep> missingForActivation() {
+        List<OnboardingStep> missing = new ArrayList<>();
+        if (!isEmailVerified()) {
+            missing.add(OnboardingStep.EMAIL_VERIFIED);
+        }
+        if (kycStatus != KycStatus.APPROVED) {
+            missing.add(OnboardingStep.KYC_APPROVED);
+        }
+        return missing;
     }
 
     public void updateProfile(String displayName, String contactPhone) {
@@ -119,5 +158,13 @@ public class Merchant extends AuditableEntity {
 
     public String getStatusReason() {
         return statusReason;
+    }
+
+    public Instant getEmailVerifiedAt() {
+        return emailVerifiedAt;
+    }
+
+    public KycStatus getKycStatus() {
+        return kycStatus;
     }
 }

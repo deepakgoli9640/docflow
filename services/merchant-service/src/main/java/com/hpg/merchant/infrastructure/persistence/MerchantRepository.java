@@ -1,5 +1,6 @@
 package com.hpg.merchant.infrastructure.persistence;
 
+import com.hpg.merchant.domain.KycStatus;
 import com.hpg.merchant.domain.Merchant;
 import com.hpg.merchant.domain.MerchantStatus;
 import jakarta.persistence.LockModeType;
@@ -18,6 +19,10 @@ public interface MerchantRepository extends JpaRepository<Merchant, UUID> {
     boolean existsByContactEmail(String contactEmail);
 
     Page<Merchant> findByStatus(MerchantStatus status, Pageable pageable);
+
+    Page<Merchant> findByKycStatus(KycStatus kycStatus, Pageable pageable);
+
+    Page<Merchant> findByStatusAndKycStatus(MerchantStatus status, KycStatus kycStatus, Pageable pageable);
 
     /**
      * Row lock used when an operation must check-then-act on a merchant's children (e.g. "at most two

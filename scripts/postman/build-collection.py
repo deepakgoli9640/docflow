@@ -210,11 +210,53 @@ pm.test('JWT issued, 15 minutes', () => { const t = pm.response.json(); pm.expec
         desc="Public keys the gateway and services use to verify tokens. Two keys are listed during a key rotation."),
 ]))
 
+KYC_BODY = """{
+  "businessType": "PRIVATE_LIMITED",
+  "pan": "AAACP1234K",
+  "gstin": "29AAACP1234K1Z5",
+  "registrationNumber": "KA/BLR/CE/2019/0042",
+  "authorisedSignatory": { "name": "Dr. Asha Rao", "designation": "Director" },
+  "bankAccount": {
+    "accountHolderName": "POSTMAN TEST HOSPITAL PRIVATE LIMITED",
+    "accountNumber": "50100012345678",
+    "ifsc": "HDFC0001234"
+  }
+}"""
+
+# Reads the verification code from Mailpit (local only): it is not an HPG endpoint, so it is built by hand.
+MAILPIT_CODE = {
+    "name": "Read the emailed code from Mailpit (local only)",
+    "_postman_id": str(uuid.uuid5(NS, "mailpit verification code")),
+    "event": [
+        {"listen": "prerequest", "script": {"type": "text/javascript", "exec": js(wait(1500))}},
+        {"listen": "test", "script": {"type": "text/javascript", "exec": js("""
+pm.test('HTTP 200 (is Mailpit running? http://localhost:8025)', () => pm.response.to.have.status(200));
+const email = pm.collectionVariables.get('contactEmail');
+const msg = pm.response.json().messages.find(m => (m.To || []).some(t => t.Address === email));
+pm.test('verification email received', () => pm.expect(msg, 'no email to ' + email).to.exist);
+const code = msg && (msg.Subject.match(/(\\d{6}) is your HPG verification code/) || [])[1];
+pm.test('code found in the subject', () => pm.expect(code).to.match(/^\\d{6}$/));
+pm.collectionVariables.set('emailCode', code);
+""")}}],
+    "request": {
+        "method": "GET", "header": [], "auth": {"type": "noauth"},
+        "url": {"raw": "{{mailpitUrl}}/api/v1/messages?limit=50", "host": ["{{mailpitUrl}}"],
+                "path": ["api", "v1", "messages"], "query": [{"key": "limit", "value": "50"}]},
+        "description": "In real life the hospital reads the code in its inbox. Locally every email lands in Mailpit "
+                       "(open http://localhost:8025 to see it); this request finds the newest email to the hospital "
+                       "and saves the code from its subject into emailCode.",
+    },
+}
+
 # ---------------------------------------------------------------- A. Onboarding
 items.append(folder("A. Hospital onboarding (merchant-service)", """
-A hospital registers (public), operations activate it, then it manages its profile, configuration,
-API keys and webhook secret. Registering stores the new key in hospitalKeyId / hospitalKeySecret, so every
-later request runs as this test hospital.
+The real onboarding flow, then the hospital's self-service:
+1. Register (public). The hospital gets its API key at once and starts PENDING_ACTIVATION.
+2. Verify the contact email with the 6-digit code that was emailed (read here from Mailpit, http://localhost:8025).
+3. Submit KYC: business type, PAN, GSTIN, registration number, signatory and bank account. The bank account is
+   checked at once (simulated Rs 1 "penny drop"): account numbers ending 0000 fail, ending 1111 belong to someone else.
+4. Operations review the KYC and approve it, which activates the hospital. Only then can it take payments.
+Registering stores the new key in hospitalKeyId / hospitalKeySecret, so every later request runs as this test hospital.
 """, [
     req("Register a hospital", "POST", "/api/v1/merchants", auth=None, codes=(201,),
         body='{\n  "legalName": "Postman Test Hospital Pvt Ltd",\n  "displayName": "Postman Test Hospital",\n'
@@ -223,15 +265,54 @@ later request runs as this test hospital.
 const r = pm.response.json();
 pm.test('pending activation, key shown once', () => { pm.expect(r.merchant.status).to.eql('PENDING_ACTIVATION'); pm.expect(r.apiKey.keySecret).to.be.a('string'); });
 pm.collectionVariables.set('merchantId', r.merchant.id);
+pm.collectionVariables.set('contactEmail', r.merchant.contactEmail);
 pm.collectionVariables.set('hospitalKeyId', r.apiKey.keyId);
 pm.collectionVariables.set('hospitalKeySecret', r.apiKey.keySecret);
 pm.collectionVariables.unset('hospitalToken');
 """, desc="Public. Returns the hospital, its first API key and its webhook secret; the secrets are shown only once. "
            "Rate limit: 1/s per IP (burst 5)."),
-    req("Activate the hospital (OPS)", "POST", "/api/v1/admin/merchants/{{merchantId}}/activate", auth="ops",
-        body={"reason": "KYC verified"},
+    req("Activation is refused until onboarding is done (409)", "POST", "/api/v1/admin/merchants/{{merchantId}}/activate",
+        auth="ops", body={"reason": "Trying to skip onboarding"}, codes=(409,),
+        tests="pm.test('ONBOARDING_INCOMPLETE', () => pm.expect(pm.response.json().errorCode).to.eql('ONBOARDING_INCOMPLETE'));",
+        desc="A hospital that was never active needs a verified email and approved KYC. Operations can still force it with "
+             "\"overrideOnboarding\": true (for KYC done on paper); the override is written to the audit log."),
+    req("My onboarding checklist", "GET", "/api/v1/merchants/me/onboarding",
+        tests="pm.test('next: verify email', () => pm.expect(pm.response.json().nextStep).to.eql('EMAIL_VERIFIED'));",
+        desc="Steps done, the next step, a plain-language nextAction and waitingOn (MERCHANT, OPERATIONS or NOBODY)."),
+    req("Email me a new code (optional)", "POST", "/api/v1/merchants/me/email-verification", codes=(200, 429),
+        desc="The previous code stops working. 429 VERIFICATION_RESEND_TOO_SOON within a minute of the last code "
+             "(expected when the collection runs straight through); at most 5 codes an hour."),
+    MAILPIT_CODE,
+    req("Verify my email", "POST", "/api/v1/merchants/me/email-verification/confirm", body='{\n  "code": "{{emailCode}}"\n}',
+        tests="pm.test('email verified', () => pm.expect(pm.response.json().emailVerified).to.eql(true));",
+        desc="Wrong code: 422 VERIFICATION_CODE_INVALID with remainingAttempts. Five wrong codes lock it (409); "
+             "codes expire after 10 minutes (422 VERIFICATION_CODE_EXPIRED)."),
+    req("Submit KYC (bank account checked at once)", "PUT", "/api/v1/merchants/me/kyc", body=KYC_BODY,
+        tests="""
+const k = pm.response.json();
+pm.test('waiting for review', () => pm.expect(k.status).to.eql('SUBMITTED'));
+pm.test('bank account verified', () => pm.expect(k.bankAccount.check.status).to.eql('VERIFIED'));
+pm.test('PAN masked for the hospital', () => pm.expect(k.pan).to.include('*'));
+""",
+        desc="""Needs a verified email. Allowed until KYC is approved (resubmitting replaces it and restarts the review).
+- PAN: 5 letters, 4 digits, 1 letter. GSTIN (optional): state code + the same PAN + 3 characters (422 if it is another PAN).
+- Bank account: the simulated bank check credits Rs 1. Account numbers ending 0000 -> FAILED (no such account);
+  ending 1111 -> NAME_MISMATCH (someone else's account). The holder name must match the legal name
+  ("Pvt Ltd" = "Private Limited"), otherwise NAME_MISMATCH.
+- PAN, GSTIN and the account number are encrypted in the database; the account is only ever shown as XXXXXX5678."""),
+    req("KYC review queue (OPS)", "GET", "/api/v1/admin/merchants", auth="ops",
+        query=[("kycStatus", "SUBMITTED"), ("sort", "updatedAt,asc"), ("size", "20")],
+        tests="pm.test('our hospital waits for review', () => pm.expect(pm.response.json().content.map(m => m.id)).to.include(pm.collectionVariables.get('merchantId')));",
+        desc="Oldest submission first."),
+    req("A hospital's KYC (OPS)", "GET", "/api/v1/admin/merchants/{{merchantId}}/kyc", auth="ops",
+        tests="pm.test('PAN in full for the reviewer', () => pm.expect(pm.response.json().pan).to.eql('AAACP1234K'));",
+        desc="The reviewer sees PAN and GSTIN in full to compare with the documents, and the bank check result."),
+    req("Approve KYC and activate the hospital (OPS)", "POST", "/api/v1/admin/merchants/{{merchantId}}/kyc/approve",
+        auth="ops", body={"reason": "Documents match the registry; bank account verified"},
         tests="pm.test('ACTIVE', () => pm.expect(pm.response.json().status).to.eql('ACTIVE'));\npm.collectionVariables.unset('hospitalToken');\n" + wait(4000),
-        desc="Operations only. A reason is required and audited. Payments are refused (MERCHANT_NOT_ACTIVE) until this."),
+        desc="Approval activates the hospital in the same transaction. Reject instead with POST .../kyc/reject "
+             "{\"reason\": \"what to fix\"}: the hospital is emailed and can resubmit. Payments are refused "
+             "(MERCHANT_NOT_ACTIVE) until approval."),
     req("My profile", "GET", "/api/v1/merchants/me",
         tests="pm.test('own hospital', () => pm.expect(pm.response.json().id).to.eql(pm.collectionVariables.get('merchantId')));",
         desc="The hospital is always taken from the token (mid claim), never from the request."),
@@ -565,8 +646,9 @@ items.append(folder("Z. Clean-up", "Deactivates the test hospital created by thi
 # Defaults; the "HPG local" environment overrides them (and holds opsClientSecret).
 DEFAULTS = {"baseUrl": "http://localhost:8080", "opsClientId": "ops-console",
             "webhookUrl": "http://hook-receiver:8080/hpg/webhooks", "patientEmail": "asha.rao@example.com",
-            "patientPhone": "+919800012345", "simulatorSigningKey": "simulated-provider-signing-key"}
-variables = ["merchantId", "hospitalKeyId", "hospitalKeySecret", "secondKeyId", "paymentKey", "merchantReference",
+            "patientPhone": "+919800012345", "simulatorSigningKey": "simulated-provider-signing-key",
+            "mailpitUrl": "http://localhost:8025"}
+variables = ["merchantId", "contactEmail", "emailCode", "hospitalKeyId", "hospitalKeySecret", "secondKeyId", "paymentKey", "merchantReference",
              "paymentId", "checkoutToken", "providerPaymentId", "refundKey", "refundId", "transactionRef", "notificationId",
              "providerDisputeId", "disputeId", "contestKey", "batchId", "recordId", "today", "reportDate", "dltTopic", "dltPartition",
              "dltOffset", "hospitalToken", "opsToken"]
