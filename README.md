@@ -146,6 +146,8 @@ more for Docker): [docs/dev-containers.md](docs/dev-containers.md).
 For DBeaver, double-click `open-dbeaver.bat` (or run `./scripts/open-dbeaver.sh` on Linux, macOS or Git Bash) and
 pick a database or all six. Each opens connected, with an SQL editor, as the `postgres` superuser, under an **HPG**
 folder. The connections are temporary, so running it again never creates duplicates.
+**Both at once:** `open-tools.bat` (or `./scripts/open-tools.sh`) starts Kafka UI and opens it in the browser, and
+opens all six databases in DBeaver (`open-tools.bat payment_db` for just one).
 
 ## Public demo server (cloud)
 
