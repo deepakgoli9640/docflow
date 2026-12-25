@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head(${bill.billNo})}"></head>
+<body>
+<th:block th:replace="~{layout :: top('bills')}"></th:block>
+<main>
+  <p><a th:href="@{/bills}">&larr; Bills</a></p>
+  <h1><span th:text="${bill.billNo}" class="mono">BILL</span> <span th:replace="~{layout :: status(${bill.status})}"></span></h1>
+  <p class="sub" th:text="${bill.patientName} + ' · ' + ${bill.description}">patient</p>
+
+  <div class="grid half">
+    <section class="card">
+      <h2>Bill</h2>
+      <dl class="fields">
+        <dt>Amount</dt><dd th:text="${#numbers.formatDecimal(bill.amount, 1, 'COMMA', 2, 'POINT')} + ' ' + ${bill.currency}">0</dd>
+        <dt>Refunded</dt><dd th:text="${#numbers.formatDecimal(bill.refundedAmount, 1, 'COMMA', 2, 'POINT')} + ' ' + ${bill.currency}">0</dd>
+        <dt>Patient contact</dt><dd th:text="${(bill.patientEmail ?: '-') + ' · ' + (bill.patientPhone ?: '-')}">-</dd>
+        <dt>HPG payment id</dt><dd class="mono" th:text="${bill.hpgPaymentId ?: 'not yet'}">-</dd>
+        <dt>HPG status</dt><dd class="mono" th:text="${bill.hpgPaymentStatus ?: '-'}">-</dd>
+        <dt>Paid at</dt><dd th:text="${@t.of(bill.paidAt)}">-</dd>
+        <dt>Last asked HPG</dt><dd th:text="${@t.of(bill.lastSyncedAt)}">-</dd>
+        <dt>Payment link</dt>
+        <dd>
+          <span th:if="${bill.checkoutUrl == null}" class="muted">appears when HPG accepts the request</span>
+          <a th:if="${bill.checkoutUrl != null}" th:href="${bill.checkoutUrl}" target="_blank" rel="noopener"
+             th:text="${bill.checkoutUrl}" class="mono">link</a>
+          <div class="hint" th:if="${bill.checkoutUrl != null and bill.status.name() == 'AWAITING_PAYMENT'}">
+            HPG also emailed it to the patient. Open it to pay as the patient (simulated provider).</div>
+        </dd>
+      </dl>
+      <div class="actions">
+        <form class="inline" th:action="@{/bills/{n}/sync(n=${bill.billNo})}" method="post">
+          <button class="btn secondary small" type="submit" th:disabled="${bill.hpgPaymentId == null}">Check with HPG now</button>
+        </form>
+        <form class="inline" th:if="${canRequestAgain}" th:action="@{/bills/{n}/request-again(n=${bill.billNo})}" method="post">
+          <button class="btn small" type="submit">Request a new payment</button>
+        </form>
+      </div>
+      <div th:if="${bill.status.isPaid() and refundable.signum() > 0}">
+        <h2 style="margin-top:20px">Refund</h2>
+        <form th:action="@{/bills/{n}/refunds(n=${bill.billNo})}" method="post">
+          <label for="ramount">Amount (up to <span th:text="${refundable}">0</span> INR)</label>
+          <input id="ramount" name="amount" type="number" step="0.01" min="0.01" th:max="${refundable}" th:value="${refundable}" required>
+          <label for="reason">Reason</label>
+          <input id="reason" name="reason" type="text" value="Insurance approved the claim" required maxlength="255">
+          <div class="actions"><button class="btn small" type="submit">Refund through HPG</button></div>
+        </form>
+      </div>
+      <div th:if="${!refunds.isEmpty()}">
+        <h2 style="margin-top:20px">Refunds</h2>
+        <table>
+          <thead><tr><th class="num">Amount</th><th>Status</th><th>HPG refund</th><th>Reason</th></tr></thead>
+          <tbody><tr th:each="r : ${refunds}">
+            <td class="num" th:text="${r.amount}">0</td>
+            <td><span th:replace="~{layout :: status(${r.status})}"></span>
+              <div class="hint" th:if="${r.failure}" th:text="${r.failure}"></div></td>
+            <td class="mono" th:text="${r.hpgRefundId ?: '-'}">-</td>
+            <td th:text="${r.reason}">reason</td>
+          </tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>History</h2>
+      <ul class="timeline">
+        <li th:each="h : ${history}">
+          <div><span th:replace="~{layout :: status(${h.toStatus})}"></span><span class="src" th:text="${h.source}">SRC</span>
+            <span class="when" th:text="${@t.of(h.at)}">time</span></div>
+          <div th:text="${h.note}">note</div>
+        </li>
+      </ul>
+    </section>
+  </div>
+
+  <section class="card">
+    <h2>Calls to HPG for this bill</h2>
+    <p class="hint">Each request gets its Idempotency-Key when the bill (or refund) is saved. Every retry sends the same key;
+      a key shown in red was NOT the stored one (the "buggy client" fault switch).</p>
+    <div th:each="v : ${requests}" class="request">
+      <div th:replace="~{fragments :: request(${v}, false)}"></div>
+    </div>
+  </section>
+
+  <section class="card" th:if="${!deliveries.isEmpty()}">
+    <h2>Webhooks about this payment</h2>
+    <table>
+      <thead><tr><th>Received</th><th>Event</th><th>Result</th><th>Detail</th></tr></thead>
+      <tbody><tr th:each="d : ${deliveries}">
+        <td class="muted" th:text="${@t.of(d.receivedAt)}">time</td>
+        <td><span th:text="${d.eventType}">type</span><div class="mono muted" th:text="${d.eventId}">id</div></td>
+        <td><span th:replace="~{layout :: status(${d.result})}"></span></td>
+        <td th:text="${d.detail}">detail</td>
+      </tr></tbody>
+    </table>
+  </section>
+</main>
+</body>
+</html>

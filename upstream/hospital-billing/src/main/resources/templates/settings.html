@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head('Settings')}"></head>
+<body>
+<th:block th:replace="~{layout :: top('settings')}"></th:block>
+<main>
+  <h1>Settings</h1>
+  <div class="grid half">
+    <section class="card">
+      <h2>Connection to HPG</h2>
+      <p class="hint">HPG shows the API key secret and webhook secret once, when the hospital registers (HPG dashboard,
+        "Register and start onboarding"). Secrets are stored encrypted and never shown again here.</p>
+      <form th:action="@{/settings/connection}" method="post">
+        <label for="baseUrl">HPG address</label>
+        <input id="baseUrl" name="baseUrl" type="url" th:value="${connection?.baseUrl ?: defaultBaseUrl}" required>
+        <div class="hint">Inside Docker: http://api-gateway:8080 (HPG's API gateway, reached over the shared network). Outside Docker: http://localhost:8080.</div>
+        <label for="keyId">API key id</label>
+        <input id="keyId" name="keyId" type="text" th:value="${connection?.keyId}" placeholder="hpgk_..." required>
+        <label for="keySecret">API key secret</label>
+        <input id="keySecret" name="keySecret" type="password" autocomplete="off"
+               th:placeholder="${connection != null} ? 'saved (leave empty to keep)' : ''">
+        <label for="webhookSecret">Webhook signing secret</label>
+        <input id="webhookSecret" name="webhookSecret" type="password" autocomplete="off"
+               th:placeholder="${connection?.webhookSecret != null} ? 'saved (leave empty to keep)' : 'whsec_...'">
+        <div class="actions"><button class="btn" type="submit">Save and test</button></div>
+      </form>
+      <div class="actions" th:if="${connection != null}">
+        <form class="inline" th:action="@{/settings/test}" method="post"><button class="btn secondary small">Test connection</button></form>
+        <form class="inline" th:action="@{/settings/register-webhook}" method="post"><button class="btn secondary small">Register webhook URL with HPG</button></form>
+      </div>
+      <p class="hint" th:if="${connection != null}">Webhook URL: <span class="mono" th:text="${webhookUrl}"></span></p>
+    </section>
+
+    <section class="card" id="faults">
+      <h2>Fault switches</h2>
+      <p class="hint">Make things go wrong on purpose and watch the bill page: the attempts table shows each HTTP call, the key
+        it carried and what HPG answered. Switches reset when the app restarts.</p>
+      <form th:action="@{/settings/faults}" method="post">
+        <label class="fault" th:each="f : ${faultList}">
+          <input type="checkbox" name="on" th:value="${f}" th:checked="${activeFaults.contains(f)}">
+          <span><b th:text="${f.label()}">label</b><p th:text="${f.explanation()}">text</p></span>
+        </label>
+        <div class="actions"><button class="btn" type="submit">Apply</button></div>
+      </form>
+    </section>
+  </div>
+</main>
+</body>
+</html>

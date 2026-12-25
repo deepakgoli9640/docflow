@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head('Sign in')}"></head>
+<body>
+<main class="center">
+  <div class="card">
+    <h1>City Hospital Billing</h1>
+    <p class="sub">The hospital's billing desk. Patients pay their bills through HPG.</p>
+    <div th:if="${param.error}" class="alert err">Wrong user name or password.</div>
+    <div th:if="${param.logout}" class="alert ok">Signed out.</div>
+    <form th:action="@{/login}" method="post">
+      <label for="username">User name</label>
+      <input id="username" name="username" type="text" value="desk" autocomplete="username" autofocus>
+      <label for="password">Password</label>
+      <input id="password" name="password" type="password" autocomplete="current-password">
+      <p class="hint">Local default: desk / desk (set BILLING_DESK_PASSWORD to change it).</p>
+      <div class="actions"><button class="btn" type="submit">Sign in</button></div>
+    </form>
+  </div>
+</main>
+</body>
+</html>

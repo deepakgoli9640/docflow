@@ -254,6 +254,16 @@ TOKEN=$(curl -s -u "<keyId>:<keySecret>" -d grant_type=client_credentials $GW/oa
 curl -s -H "Authorization: Bearer $TOKEN" $GW/api/v1/merchants/me | jq
 ```
 
+### The hospital's side: City Hospital Billing (upstream system)
+
+[`upstream/hospital-billing`](upstream/hospital-billing/README.md) is a separate Spring Boot app with its own
+database: a hospital billing system that collects bills through HPG's public API, the way a real client would.
+It shows the client half of every reliability pattern: transactional outbox, Idempotency-Key generated once and
+reused on retries, backoff with jitter, a circuit breaker, HMAC-verified webhooks with de-duplication, polling as
+a safety net and nightly reconciliation, plus fault switches to break things on purpose. Start HPG, then
+`upstream\hospital-billing\start-billing.bat` (or `docker compose -f upstream/hospital-billing/docker-compose.yml up -d --build`),
+and open http://localhost:8095 (desk / desk).
+
 ### Onboard a hospital the real way
 
 A new hospital is not live at once. It registers, verifies its email with a 6-digit code, submits KYC

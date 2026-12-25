@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head('Webhooks')}"></head>
+<body>
+<th:block th:replace="~{layout :: top('webhooks')}"></th:block>
+<main>
+  <h1>Webhooks received from HPG</h1>
+  <p class="sub">Each delivery is checked in this order: HMAC signature and timestamp (401 if wrong or older than 5 minutes),
+    then the event id (a repeat is answered 200 and ignored), then the sequence number (an older event never overwrites a newer
+    one), then the change is applied. Polling every few seconds covers webhooks that never arrive.</p>
+  <section class="card">
+    <table>
+      <thead><tr><th>Received</th><th>Event</th><th>HTTP we answered</th><th>Result</th><th>Detail</th></tr></thead>
+      <tbody>
+      <tr th:if="${deliveries.isEmpty()}"><td colspan="5" class="muted">No webhooks yet. Register the webhook URL on the
+        Settings page; HPG's notification service must be running (full mode, not lite).</td></tr>
+      <tr th:each="d : ${deliveries}">
+        <td class="muted" th:text="${@t.of(d.receivedAt)}">time</td>
+        <td><span th:text="${d.eventType ?: '-'}">type</span><div class="mono muted" th:text="${d.eventId}">id</div></td>
+        <td th:text="${d.httpStatus}">200</td>
+        <td><span th:replace="~{layout :: status(${d.result})}"></span></td>
+        <td><span th:text="${d.detail}">detail</span>
+          <details th:if="${d.body}"><summary>Body</summary><pre class="body" th:text="${d.body}"></pre></details></td>
+      </tr>
+      </tbody>
+    </table>
+  </section>
+</main>
+</body>
+</html>

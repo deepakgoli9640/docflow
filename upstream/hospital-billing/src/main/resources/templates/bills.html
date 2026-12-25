@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head('Bills')}"></head>
+<body>
+<th:block th:replace="~{layout :: top('bills')}"></th:block>
+<main>
+  <h1>Bills</h1>
+  <p class="sub">Raise a bill and the patient gets a payment link from HPG. Payments, refunds and webhooks update it.</p>
+  <div class="grid two">
+    <section class="card">
+      <h2>New bill</h2>
+      <form th:action="@{/bills}" th:object="${newBill}" method="post">
+        <label for="patientName">Patient name</label>
+        <input id="patientName" type="text" th:field="*{patientName}" required>
+        <div class="field-error" th:if="${#fields.hasErrors('patientName')}" th:errors="*{patientName}"></div>
+        <label for="patientEmail">Patient email</label>
+        <input id="patientEmail" type="email" th:field="*{patientEmail}" placeholder="patient@example.com">
+        <div class="hint">HPG emails the payment link and receipt here (Mailpit locally).</div>
+        <div class="field-error" th:if="${#fields.hasErrors('patientEmail')}" th:errors="*{patientEmail}"></div>
+        <label for="patientPhone">Patient phone</label>
+        <input id="patientPhone" type="text" th:field="*{patientPhone}" placeholder="+919800001234">
+        <div class="field-error" th:if="${#fields.hasErrors('patientPhone')}" th:errors="*{patientPhone}"></div>
+        <label for="description">What for</label>
+        <input id="description" type="text" th:field="*{description}" required>
+        <div class="field-error" th:if="${#fields.hasErrors('description')}" th:errors="*{description}"></div>
+        <label for="amount">Amount (INR)</label>
+        <input id="amount" type="number" step="0.01" min="1" th:field="*{amount}" required>
+        <div class="field-error" th:if="${#fields.hasErrors('amount')}" th:errors="*{amount}"></div>
+        <div class="actions"><button class="btn" type="submit">Save bill and request payment</button></div>
+      </form>
+    </section>
+    <section class="card">
+      <div class="stats">
+        <a th:href="@{/bills}" th:classappend="${status == null} ? 'on'">All</a>
+        <a th:each="s : ${statuses}" th:if="${counts.containsKey(s.name())}" th:href="@{/bills(status=${s})}"
+           th:classappend="${status == s} ? 'on'"><span th:text="${s}">S</span><b th:text="${counts.get(s.name())}">0</b></a>
+      </div>
+      <form method="get" th:action="@{/bills}" class="actions" style="margin:0 0 10px">
+        <input type="hidden" name="status" th:value="${status}">
+        <input type="text" name="q" th:value="${q}" placeholder="Bill number or patient" style="max-width:280px" aria-label="Search">
+        <button class="btn secondary small" type="submit">Search</button>
+      </form>
+      <table>
+        <thead><tr><th>Bill</th><th>Patient</th><th class="num">Amount</th><th>Bill status</th><th>HPG status</th><th>Created</th></tr></thead>
+        <tbody>
+        <tr th:if="${bills.isEmpty()}"><td colspan="6" class="muted">No bills yet.</td></tr>
+        <tr th:each="b : ${bills}">
+          <td><a th:href="@{/bills/{n}(n=${b.billNo})}" th:text="${b.billNo}" class="mono">BILL</a></td>
+          <td th:text="${b.patientName}">name</td>
+          <td class="num" th:text="${#numbers.formatDecimal(b.amount, 1, 'COMMA', 2, 'POINT')}">0.00</td>
+          <td><span th:replace="~{layout :: status(${b.status})}"></span></td>
+          <td class="mono" th:text="${b.hpgPaymentStatus ?: '-'}">-</td>
+          <td class="muted" th:text="${@t.of(b.createdAt)}">time</td>
+        </tr>
+        </tbody>
+      </table>
+    </section>
+  </div>
+</main>
+</body>
+</html>

@@ -57,6 +57,23 @@ jobs:
           path: services/*/target/*.jar
           retention-days: 1
 
+  # City Hospital Billing: the separate, upstream hospital system (its own build, not an HPG module).
+  hospital-billing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up JDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: maven
+      - name: Build and test (unit + WireMock/Testcontainers integration tests)
+        run: ./mvnw -B -ntp -f upstream/hospital-billing/pom.xml verify
+      - name: Build the Docker image (the self-building Dockerfile used by start-billing.bat)
+        run: docker build -t city-hospital/billing:ci upstream/hospital-billing
+
   secrets:
     runs-on: ubuntu-latest
     timeout-minutes: 10

@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head('Reconciliation')}"></head>
+<body>
+<th:block th:replace="~{layout :: top('recon')}"></th:block>
+<main>
+  <h1>Reconciliation</h1>
+  <p class="sub">The hospital's own check against HPG: every payment HPG lists must match a bill (same bill number, amount
+    and a consistent status). Where HPG's status is final, the bill is corrected automatically; the rest is listed for a
+    person. Runs every night at 02:15 for the previous day.</p>
+  <div class="grid two">
+    <section class="card">
+      <form th:action="@{/reconciliation/run}" method="post">
+        <label for="hours">Check the last</label>
+        <select id="hours" name="hours"><option value="1">1 hour</option><option value="24" selected>24 hours</option>
+          <option value="168">7 days</option></select>
+        <div class="actions"><button class="btn" type="submit">Run now</button></div>
+      </form>
+      <h2 style="margin-top:20px">Runs</h2>
+      <table>
+        <tbody>
+        <tr th:if="${runs.isEmpty()}"><td class="muted">None yet.</td></tr>
+        <tr th:each="r : ${runs}">
+          <td><a th:href="@{/reconciliation(run=${r.id})}" th:text="${@t.of(r.startedAt)}">time</a>
+            <div class="hint" th:text="${r.trigger}"></div></td>
+          <td><span class="badge" th:classappend="${r.error != null or r.openIssues > 0} ? 'bad' : 'good'"
+                    th:text="${r.error != null} ? 'error' : (${r.openIssues} + ' open')">0 open</span></td>
+        </tr>
+        </tbody>
+      </table>
+    </section>
+    <section class="card">
+      <div th:if="${selected == null}" class="muted">Run a reconciliation to see results.</div>
+      <div th:if="${selected != null}">
+        <h2 th:text="'Run of ' + ${@t.of(selected.startedAt)}">Run</h2>
+        <p class="hint" th:text="${@t.of(selected.from)} + ' to ' + ${@t.of(selected.to)}"></p>
+        <div class="alert err" th:if="${selected.error}" th:text="'Stopped: ' + ${selected.error}"></div>
+        <div class="stats">
+          <a>Checked<b th:text="${selected.checked}">0</b></a><a>Matched<b th:text="${selected.matched}">0</b></a>
+          <a>Fixed<b th:text="${selected.fixed}">0</b></a><a>Open<b th:text="${selected.openIssues}">0</b></a>
+        </div>
+        <table>
+          <thead><tr><th>Kind</th><th>Bill</th><th>Billing says</th><th>HPG says</th><th>Result</th></tr></thead>
+          <tbody>
+          <tr th:if="${items.isEmpty()}"><td colspan="5" class="muted">Everything matched.</td></tr>
+          <tr th:each="i : ${items}">
+            <td><b th:text="${i.kind}">KIND</b><div class="hint" th:text="${i.note}"></div></td>
+            <td><a th:if="${i.billNo != null}" th:href="@{/bills/{n}(n=${i.billNo})}" class="mono" th:text="${i.billNo}">BILL</a>
+              <div class="mono muted" th:text="${i.hpgPaymentId}"></div></td>
+            <td th:text="${i.billingValue}">x</td>
+            <td th:text="${i.hpgValue}">y</td>
+            <td><span class="badge" th:classappend="${i.fixed} ? 'good' : 'bad'" th:text="${i.fixed} ? 'fixed' : 'open'">open</span></td>
+          </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+</main>
+</body>
+</html>

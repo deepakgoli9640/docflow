@@ -1,0 +1,51 @@
+server:
+  port: ${PORT:8095}
+  shutdown: graceful
+
+spring:
+  application:
+    name: hospital-billing
+  datasource:
+    url: ${BILLING_DB_URL:jdbc:postgresql://localhost:5442/billing}
+    username: ${BILLING_DB_USER:billing}
+    password: ${BILLING_DB_PASSWORD:billing}
+  flyway:
+    locations: classpath:db/migration
+  thymeleaf:
+    cache: false
+  task:
+    scheduling:
+      pool:
+        size: 3
+
+billing:
+  hpg-base-url: ${BILLING_HPG_BASE_URL:http://localhost:8080}
+  public-url: ${BILLING_PUBLIC_URL:http://localhost:8095}
+  webhook-url: ${BILLING_WEBHOOK_URL:http://host.docker.internal:8095/hpg/webhooks}
+  connect-timeout: 2s
+  read-timeout: ${BILLING_READ_TIMEOUT:8s}
+  secrets-key: ${BILLING_SECRETS_KEY:}
+  data-dir: ${BILLING_DATA_DIR:./data}
+  zone: Asia/Kolkata
+  dispatch:
+    interval: 2s
+    batch-size: 20
+    max-attempts: 8
+    base-backoff: 2s
+    max-backoff: 5m
+    lease: 60s
+  sync:
+    interval: 15s
+    stale-after: 30s
+    batch-size: 50
+  webhooks:
+    tolerance: 5m
+  desk:
+    username: ${BILLING_DESK_USER:desk}
+    password: ${BILLING_DESK_PASSWORD:desk}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
