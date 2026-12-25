@@ -36,6 +36,7 @@ build/
 ### Local secrets (never commit) ###
 deploy/env/.env
 deploy/env/.tunnel.pid
+deploy/env/.dbeaver-path
 *.pem
 
 # Postman files with local secrets (import-postman.bat)
