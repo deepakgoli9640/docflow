@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head('HPG requests')}"></head>
+<body>
+<th:block th:replace="~{layout :: top('outbox')}"></th:block>
+<main>
+  <h1>Requests to HPG (outbox)</h1>
+  <p class="sub">Every payment and refund request is written here in the same transaction as the bill, then sent by a
+    background dispatcher. Timeouts, 5xx and 429 are retried with exponential backoff and jitter, always with the same
+    Idempotency-Key. After the last attempt a request is parked as FAILED and can be retried by hand.</p>
+  <div class="stats">
+    <a th:href="@{/outbox}" th:classappend="${status == null or status == ''} ? 'on'">All</a>
+    <a th:each="s : ${ {'PENDING','SUCCEEDED','FAILED'} }" th:href="@{/outbox(status=${s})}" th:classappend="${status == s} ? 'on'">
+      <span th:text="${s}">S</span><b th:text="${counts.getOrDefault(s, 0)}">0</b></a>
+  </div>
+  <section class="card">
+    <p th:if="${requests.isEmpty()}" class="muted">Nothing here.</p>
+    <div th:each="v : ${requests}" class="request">
+      <div th:replace="~{fragments :: request(${v}, true)}"></div>
+    </div>
+  </section>
+</main>
+</body>
+</html>

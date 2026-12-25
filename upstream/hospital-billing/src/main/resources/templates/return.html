@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head('Payment')}"></head>
+<body>
+<main class="center">
+  <div class="card">
+    <h1>City Hospital</h1>
+    <div th:if="${bill == null}"><p>We could not find this bill. Please contact the billing desk.</p></div>
+    <div th:if="${bill != null}">
+      <p class="sub" th:text="'Bill ' + ${bill.billNo} + ' · ' + ${#numbers.formatDecimal(bill.amount, 1, 'COMMA', 2, 'POINT')} + ' INR'">Bill</p>
+      <div th:switch="${bill.status.name()}">
+        <div th:case="'PAID'"><div class="big-status" style="color:var(--good)">Payment received. Thank you.</div>
+          <p>A receipt has been sent to you.</p></div>
+        <div th:case="'PARTIALLY_REFUNDED'"><div class="big-status">Paid (partly refunded).</div></div>
+        <div th:case="'REFUNDED'"><div class="big-status">Paid and refunded.</div></div>
+        <div th:case="'PAYMENT_FAILED'"><div class="big-status" style="color:var(--bad)">The payment did not go through.</div>
+          <p>No money was taken. The billing desk can send you a new link.</p></div>
+        <div th:case="'EXPIRED'"><div class="big-status">This payment link has expired.</div></div>
+        <div th:case="*"><div class="big-status">We are confirming your payment.</div>
+          <p>This can take a minute. You will get an email when it is confirmed; you can close this page.</p></div>
+      </div>
+      <p class="hint">We check the status with HPG ourselves; this page never relies on what the browser was sent back with.</p>
+    </div>
+  </div>
+</main>
+</body>
+</html>

@@ -1,0 +1,142 @@
+# City Hospital Billing: an upstream system for HPG
+
+The hospital's own billing system, built the way a real hospital IT team would integrate with a payment
+gateway. It raises patient bills and collects them **through HPG**, using only what any outside client gets:
+
+- the public REST API (OAuth2 client credentials, `POST /api/v1/payments`, `POST /api/v1/refunds`, `GET`s),
+- HPG's signed webhooks.
+
+It is **detached from HPG**: its own Maven project (not a module of the HPG build), its own Spring Boot app,
+its own Postgres database, its own Docker Compose project, and no shared code. It joins HPG's Docker network
+only to reach the API gateway, the way a real hospital reaches a gateway over the internet.
+
+```
+ City Hospital Billing (:8095)                                    HPG
+ ┌───────────────────────────────────────────┐
+ │ Billing desk (Thymeleaf, login)           │
+ │   save bill ─┐ one transaction            │
+ │              ├─ bills row                 │
+ │              └─ hpg_requests row (outbox) │
+ │                 + Idempotency-Key (UUID)  │
+ │ Dispatcher (every 2 s + on save) ─────────┼──► POST /api/v1/payments   Idempotency-Key: <stored key>
+ │   timeout/5xx/429 → retry, SAME key,      │◄── 201 {id, checkoutUrl}  (or replay: Idempotent-Replayed: true)
+ │   backoff + jitter, circuit breaker       │
+ │ Webhook endpoint /hpg/webhooks ◄──────────┼─── payment.captured, refund.completed ... (HMAC signed)
+ │   verify HMAC + age → dedupe → sequence   │
+ │ Poller (every 15 s) ──────────────────────┼──► GET /api/v1/payments/{id}   (when webhooks are late/lost)
+ │ Reconciliation (02:15 nightly / button) ──┼──► GET /api/v1/payments?from&to
+ └───────────────────────────────────────────┘
+        own Postgres (billing-db, :5442)
+```
+
+## Run it (Windows)
+
+1. Start HPG: `start-hpg.bat` (full mode: webhooks need HPG's notification service) or `start-hpg-lite.bat`
+   (works too: without webhooks the poller picks the payments up).
+2. Double-click `upstream\hospital-billing\start-billing.bat`. The first build takes a few minutes.
+3. Get the hospital's credentials from HPG: open the HPG dashboard http://localhost:8090 → **Register and start
+   onboarding**. Copy the **API key id, secret and webhook secret** (shown once). Finish onboarding: verify the
+   email (code in Mailpit http://localhost:8025), submit KYC, then sign in as Operations → **KYC review** →
+   Approve.
+4. Open http://localhost:8095 (user `desk`, password `desk`) → **Settings**: HPG address
+   `http://api-gateway:8080`, paste the key id, secret and webhook secret → **Save and test** → **Register
+   webhook URL with HPG**.
+5. **Bills** → raise a bill → open the payment link → pay on the simulated checkout → watch the bill turn PAID.
+
+On Linux/macOS/Codespaces steps 3-4 are one command: `upstream/hospital-billing/scripts/connect-demo.sh`, and
+`scripts/e2e-test.sh` runs the whole story (payment, webhook, lost response, buggy client, refund,
+reconciliation) and prints PASSED.
+
+DBeaver: `localhost:5442`, database `billing`, user `billing`, password `billing`.
+
+## What to try (the fault switches on Settings)
+
+| Switch | What you see on the bill page | Why it matters |
+|---|---|---|
+| Lose HPG's first answer | attempt 1 `TIMEOUT`, attempt 2 `REPLAYED` with the **same key**, one payment at HPG | A timeout means "unknown", not "failed". Only a retry with the same key is safe. |
+| Send every new request twice | two calls at once, one `SUCCESS`, one `REPLAYED` | Double-clicks and two workers grabbing one job are harmless. |
+| Buggy client: new key on retry (with the first one) | attempt 2 has a **red** key and gets `409 DUPLICATE_PAYMENT`; billing links the existing payment | What goes wrong without stable keys, and why the gateway also enforces one live payment per bill. |
+| HPG unreachable | requests stay `PENDING`, retry with growing delays; after ~5 failures the circuit breaker shows `OPEN` | Back off instead of hammering a struggling dependency. |
+
+## How each problem is solved
+
+**Never lose a payment request (transactional outbox).** Saving a bill writes the bill and an `hpg_requests` row
+in **one database transaction**. A background dispatcher sends the rows. If the app crashes after saving, the
+row is still there and is sent on restart; there is no "saved but never sent" and no "sent but not saved".
+
+**Never charge twice (idempotency key).** The key is a UUID generated **when the request row is written**, stored
+with it, and sent on every attempt. Retries, manual retries ("Retry (same key)") and double sends all carry it,
+so HPG creates at most one payment and replays its first answer (`Idempotent-Replayed: true`). Only a genuinely
+new payment (the patient's last one failed or expired) gets a new key.
+
+**Know what to retry (`Classifier`).**
+
+| HPG answer | Billing does |
+|---|---|
+| 2xx | done (a replay is fine) |
+| timeout, connection error, 5xx, 429, 408 | retry later, same key; `Retry-After` respected |
+| 409 `REQUEST_IN_PROGRESS`, `PAYMENT_NOT_YET_REFUNDABLE`, 403 `MERCHANT_NOT_ACTIVE` | retry later (will change by itself) |
+| 409 `DUPLICATE_PAYMENT` | fetch `existingPaymentId` and link it |
+| other 4xx (422 limit, 400 validation, ...) | stop; bill shows `REQUEST_REJECTED` with HPG's reason |
+
+Retries use exponential backoff with jitter (2 s, 4 s, 8 s ... up to 5 min, each randomised between half and
+full) so many clients that failed together don't retry together. After 8 attempts the request is parked as
+`FAILED` (bill `SEND_FAILED`): HPG may have the payment, so a person retries it with the same key, or the
+nightly reconciliation finds and links it.
+
+**Several dispatchers, no double processing.** A request is claimed with one statement:
+`UPDATE ... SET lease_until = now()+60s WHERE id = (SELECT ... FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING *`.
+Two app instances never take the same row, and no database transaction stays open during the HTTP call.
+
+**Trust webhooks only when signed.** `/hpg/webhooks` is public (no login) but every delivery must carry
+`X-HPG-Signature: v1=HMAC-SHA256(webhookSecret, timestamp + "." + rawBody)` and a timestamp within 5 minutes.
+The raw body is verified before parsing, and the comparison is constant-time. Then:
+1. **dedupe** by event id (`processed_webhook_events`, insert-if-absent): HPG retries until it gets 2xx, so
+   duplicates are normal;
+2. **order** by `sequence`: an older event (e.g. `payment.authorized` #4 after `captured` #6) is answered 200
+   but ignored (`STALE`);
+3. **apply** in the same transaction, with a row lock on the bill.
+
+**Webhooks can be lost: poll as a safety net.** Bills waiting for payment that heard nothing for 30 s are asked
+about with `GET /api/v1/payments/{id}`. The patient's return page also asks HPG; it never trusts the redirect.
+
+**Money always wins.** A capture is accepted even if the bill already looked failed or expired (late capture). A
+paid bill never moves backwards; only refunds change it.
+
+**End-of-day reconciliation.** Lists HPG's payments for the period and compares them with bills: unknown
+references, amount differences, status differences (fixed automatically where HPG's status is final), payments
+billing never heard about (linked), a second captured payment for one bill (flagged: refund needed).
+
+**Security of stored secrets.** The API key secret and webhook secret are AES-256-GCM encrypted in
+`hpg_connection` (key from `BILLING_SECRETS_KEY` or a generated key file in the data volume), never shown back on
+the page and never logged.
+
+**Access tokens.** Client-credentials token cached until a minute before expiry; on a 401 it is fetched again once.
+
+## Code map
+
+| Package | What |
+|---|---|
+| `bill` | bills, refunds, status rules (`BillService`, `BillStatus`) |
+| `outbox` | `Dispatcher`, `Classifier`, `Backoff`, `OutboxRepository` (claim with lease) |
+| `hpg` | `HpgHttp` (timeouts, token, circuit breaker), `HpgApi`, encrypted `ConnectionStore` |
+| `webhook` | `SignatureVerifier`, `WebhookService` (verify → dedupe → sequence → apply) |
+| `sync` | `StatusPoller` |
+| `recon` | `ReconciliationService` |
+| `fault` | fault switches |
+| `web` | desk pages, patient return page, `/api` for scripts, security |
+
+Tests: `mvn verify` (from this folder, or `./mvnw -f upstream/hospital-billing/pom.xml verify` at the repo root)
+runs unit tests and `BillingFlowIT`, which runs the app against WireMock (as HPG) and Postgres (Testcontainers).
+
+## Interview answer (40 seconds)
+
+> "I built the hospital side too, as a separate service that only uses the gateway's public API. When a bill is
+> saved, the bill and an outbound request with a freshly generated Idempotency-Key go into the same transaction:
+> a transactional outbox. A dispatcher claims requests with `FOR UPDATE SKIP LOCKED` and a lease, calls the
+> gateway with timeouts and a circuit breaker, and classifies the answer: retry with the same key on timeouts,
+> 5xx and 429 with exponential backoff and jitter; stop on business 4xx; and on 409 duplicate, link the existing
+> payment. A timeout is treated as unknown, never as failed. Status comes back through HMAC-signed webhooks,
+> which I verify on the raw body, dedupe by event id and order by sequence number, with polling as a safety net
+> and a nightly reconciliation against the gateway's payment list. I can switch on faults (lost responses,
+> double sends, a buggy client that changes keys) and show on screen that the patient is never charged twice."

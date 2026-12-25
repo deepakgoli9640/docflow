@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head th:fragment="head(title)">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title th:text="${title} + ' · City Hospital Billing'">City Hospital Billing</title>
+  <link rel="stylesheet" th:href="@{/css/billing.css}">
+</head>
+<body>
+<th:block th:fragment="top(page)">
+  <header class="top">
+    <div class="brand">City Hospital Billing<small>Hospital billing system · pays through HPG</small></div>
+    <nav>
+      <a th:href="@{/bills}" th:classappend="${page == 'bills'} ? 'on'">Bills</a>
+      <a th:href="@{/outbox}" th:classappend="${page == 'outbox'} ? 'on'">HPG requests</a>
+      <a th:href="@{/webhooks}" th:classappend="${page == 'webhooks'} ? 'on'">Webhooks</a>
+      <a th:href="@{/reconciliation}" th:classappend="${page == 'recon'} ? 'on'">Reconciliation</a>
+      <a th:href="@{/settings}" th:classappend="${page == 'settings'} ? 'on'">Settings</a>
+    </nav>
+    <form class="who" th:action="@{/logout}" method="post">
+      <span sec:authentication="name">desk</span>
+      <button type="submit">Sign out</button>
+    </form>
+  </header>
+  <div class="strip">
+    <span th:if="${connection == null}" class="warn">Not connected to HPG: open Settings and enter the API key.</span>
+    <span th:if="${connection != null}">HPG: <b th:text="${connection.merchantName ?: connection.keyId}">hospital</b>
+      at <span class="mono" th:text="${connection.baseUrl}">url</span></span>
+    <span th:if="${breaker != null}">Circuit breaker:
+      <span class="badge" th:classappend="${breaker == 'CLOSED'} ? 'good' : (${breaker == 'OPEN'} ? 'bad' : 'warn')" th:text="${breaker}">CLOSED</span></span>
+    <span th:if="${activeFaults != null and !activeFaults.isEmpty()}" class="warn">
+      Fault switches on: <span th:text="${activeFaults}">[]</span> (<a th:href="@{/settings#faults}">change</a>)</span>
+  </div>
+  <div th:if="${msg}" class="alert ok" th:text="${msg}" role="status"></div>
+  <div th:if="${err}" class="alert err" th:text="${err}" role="alert"></div>
+</th:block>
+
+<span th:fragment="status(s)" class="badge"
+      th:classappend="${s == null} ? '' : (${s.toString() == 'PAID' or s.toString() == 'SUCCEEDED' or s.toString() == 'COMPLETED' or s.toString() == 'CAPTURED' or s.toString() == 'APPLIED' or s.toString() == 'SUCCESS' or s.toString() == 'REPLAYED'} ? 'good'
+        : (${s.toString() == 'AWAITING_PAYMENT' or s.toString() == 'QUEUED' or s.toString() == 'PENDING' or s.toString() == 'PROCESSING' or s.toString() == 'REQUESTED' or s.toString() == 'RETRYABLE' or s.toString() == 'TIMEOUT' or s.toString() == 'DUPLICATE' or s.toString() == 'STALE'} ? 'warn'
+        : (${s.toString() == 'PARTIALLY_REFUNDED' or s.toString() == 'REFUNDED' or s.toString() == 'UNCHANGED'} ? 'info'
+        : (${s.toString() == 'EXPIRED' or s.toString() == 'CANCELLED' or s.toString() == 'IGNORED'} ? '' : 'bad'))))"
+      th:text="${s}">STATUS</span>
+</body>
+</html>

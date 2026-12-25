@@ -1,0 +1,61 @@
+# City Hospital Billing: the hospital's own system, run separately from HPG.
+#
+#   1. Start HPG first (start-hpg-lite.bat / start-hpg.bat, or docker compose ... up)
+#   2. docker compose -f upstream/hospital-billing/docker-compose.yml up -d --build
+#   3. http://localhost:8095  (desk / desk)
+#
+# Own database, own volume, own network. It joins HPG's network only to reach the API gateway, the way
+# a real hospital reaches a payment gateway over the internet: it calls http://api-gateway:8080 and
+# HPG calls back http://hospital-billing:8095/hpg/webhooks.
+name: hospital-billing
+
+services:
+  billing-db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: billing
+      POSTGRES_USER: billing
+      POSTGRES_PASSWORD: ${BILLING_DB_PASSWORD:-billing}
+    ports:
+      - "127.0.0.1:5442:5432"   # DBeaver: localhost:5442, database billing, user billing
+    volumes:
+      - billing-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U billing -d billing"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  hospital-billing:
+    build: .
+    image: city-hospital/billing:local
+    restart: unless-stopped
+    depends_on:
+      billing-db:
+        condition: service_healthy
+    environment:
+      BILLING_DB_URL: jdbc:postgresql://billing-db:5432/billing
+      BILLING_DB_PASSWORD: ${BILLING_DB_PASSWORD:-billing}
+      BILLING_HPG_BASE_URL: http://api-gateway:8080
+      BILLING_PUBLIC_URL: http://localhost:8095
+      BILLING_WEBHOOK_URL: http://hospital-billing:8095/hpg/webhooks
+      BILLING_DESK_PASSWORD: ${BILLING_DESK_PASSWORD:-desk}
+      JAVA_TOOL_OPTIONS: -Xmx256m
+    ports:
+      - "127.0.0.1:8095:8095"
+    volumes:
+      - billing-data:/data      # holds the generated key that encrypts the stored HPG secrets
+    networks:
+      default: {}
+      hpg:
+        aliases: [hospital-billing]
+
+volumes:
+  billing-db:
+  billing-data:
+
+networks:
+  hpg:
+    external: true
+    name: hpg_default

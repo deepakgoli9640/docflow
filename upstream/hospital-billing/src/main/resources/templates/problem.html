@@ -1,0 +1,8 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head('Not found')}"></head>
+<body>
+<main class="center"><div class="card"><h1>Not found</h1><p th:text="${message}">message</p>
+  <p><a th:href="@{/bills}">Back to bills</a></p></div></main>
+</body>
+</html>

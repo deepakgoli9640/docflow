@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+<div th:fragment="request(v, showBill)">
+  <div class="head">
+    <b th:text="${v.request.operation}">OP</b>
+    <span th:replace="~{layout :: status(${v.request.status})}"></span>
+    <a th:if="${showBill}" th:href="@{/bills/{n}(n=${v.billNo})}" class="mono" th:text="${v.billNo}">BILL</a>
+    <span>Idempotency-Key <span class="key" th:text="${v.request.idempotencyKey}">key</span></span>
+    <span class="muted" th:text="${v.request.attempts} + ' attempt(s)'">0</span>
+    <span class="muted" th:if="${v.request.status == 'PENDING' and v.request.attempts > 0}"
+          th:text="'next try ' + ${@t.of(v.request.nextAttemptAt)}"></span>
+    <form class="inline" th:if="${v.request.status == 'FAILED'}" th:action="@{/outbox/{id}/retry(id=${v.request.id})}" method="post">
+      <button class="btn small" type="submit">Retry (same key)</button>
+    </form>
+  </div>
+  <div class="alert err" th:if="${v.request.lastError != null and v.request.status != 'SUCCEEDED'}"
+       th:text="${v.request.lastError}" style="margin:6px 0"></div>
+  <table th:if="${!v.attempts.isEmpty()}">
+    <thead><tr><th>#</th><th>Sent at</th><th>Key sent</th><th>HTTP</th><th>Outcome</th><th class="num">ms</th><th>Detail</th></tr></thead>
+    <tbody><tr th:each="a : ${v.attempts}">
+      <td th:text="${a.attemptNo}">1</td>
+      <td class="muted" th:text="${@t.of(a.startedAt)}">time</td>
+      <td><span class="key" th:classappend="${a.sentKey != v.request.idempotencyKey} ? 'changed'"
+                th:text="${a.sentKey == v.request.idempotencyKey} ? 'same key' : ${a.sentKey}">key</span></td>
+      <td th:text="${a.httpStatus ?: '-'}">-</td>
+      <td><span th:replace="~{layout :: status(${a.outcome})}"></span>
+        <div class="hint" th:if="${a.fault}" th:text="'fault: ' + ${a.fault}"></div></td>
+      <td class="num" th:text="${a.durationMs}">0</td>
+      <td th:text="${a.detail}">detail</td>
+    </tr></tbody>
+  </table>
+  <details><summary>Request body</summary><pre class="body" th:text="${v.request.requestBody}"></pre></details>
+</div>
+</body>
+</html>
