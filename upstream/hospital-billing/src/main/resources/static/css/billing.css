@@ -132,3 +132,13 @@ details.more > summary { cursor: pointer; color: var(--accent); font-weight: 600
 
 header.top .who .role { display: block; font-size: 11px; color: #a8917f; }
 form.inline { margin-top: 6px; }
+
+table.denoms { max-width: 320px; }
+table.denoms input { width: 110px; }
+@media print { .noprint { display: none; } }
+.doc .doc-head { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid var(--ink); padding-bottom: 12px; margin-bottom: 16px; }
+.doc .doc-head h2 { margin: 0; }
+.doc .doc-head .num { text-align: right; }
+.doc dl.meta { grid-template-columns: max-content 1fr max-content 1fr; margin: 0 0 18px; }
+.doc dl.meta dt { color: var(--muted); }
+.doc dl.meta dd { margin: 0; font-weight: 600; }

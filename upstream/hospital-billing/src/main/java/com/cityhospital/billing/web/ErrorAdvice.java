@@ -8,7 +8,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
 
 /** Desk pages: a missing bill or broken rule shows a friendly page instead of a stack trace. */
-@ControllerAdvice(assignableTypes = {DeskController.class, ReturnController.class})
+@ControllerAdvice(assignableTypes = {DeskController.class, ReturnController.class, CashController.class})
 public class ErrorAdvice {
 
     @ExceptionHandler(BillingException.class)

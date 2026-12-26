@@ -53,14 +53,16 @@ public class HisService {
     public static final Set<String> COUNTER_MODES = Set.of("CASH", "CARD", "UPI");
 
     private final HisRepository his;
+    private final ShiftRepository shifts;
     private final BillService billService;
     private final BillRepository bills;
     private final BillingProperties properties;
     private final Clock clock;
 
-    public HisService(HisRepository his, BillService billService, BillRepository bills, BillingProperties properties,
-            Clock clock) {
+    public HisService(HisRepository his, ShiftRepository shifts, BillService billService, BillRepository bills,
+            BillingProperties properties, Clock clock) {
         this.his = his;
+        this.shifts = shifts;
         this.billService = billService;
         this.bills = bills;
         this.properties = properties;
@@ -771,8 +773,14 @@ public class HisService {
 
     private Receipt receipt(Encounter e, UUID invoiceId, String kind, String mode, BigDecimal amount, UUID billId,
             UUID refundId, String reference, String by) {
+        // Counter money goes into the cashier's open shift. FOR SHARE: a close of that shift (FOR UPDATE) waits for
+        // this receipt, so a receipt can never land in a shift that is being counted.
+        UUID shiftId = "ONLINE".equals(mode) ? null : shifts.lockOpenShared(by).map(Model.Shift::id)
+                .orElseThrow(() -> new HisException("Open your cash shift first (Cash shift page): counter money "
+                        + "belongs to a shift."));
         Receipt r = new Receipt(UUID.randomUUID(), number("REFUND".equals(kind) ? "RFV" : "RCT", "receipt_seq"),
-                e.patientId(), e.id(), invoiceId, kind, mode, amount, billId, refundId, reference, by, clock.instant());
+                e.patientId(), e.id(), invoiceId, kind, mode, amount, billId, refundId, reference, by, clock.instant(),
+                shiftId);
         his.insert(r);
         return r;
     }

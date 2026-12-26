@@ -123,6 +123,8 @@ class HisFlowIT {
     @Autowired MovableClock clock;
     @Autowired JdbcTemplate jdbc;
     @Autowired MockMvc mvc;
+    @Autowired CashierService cashier;
+    @Autowired ShiftRepository shifts;
 
     @BeforeEach
     void connect() {
@@ -133,6 +135,9 @@ class HisFlowIT {
                 "{\"id\":\"" + UUID.randomUUID() + "\",\"legalName\":\"City Hospital Pvt Ltd\",\"status\":\"ACTIVE\"}")));
         connections.save(HPG.baseUrl(), "hpgk_test", "secret", WEBHOOK_SECRET);
         jdbc.update("UPDATE hpg_requests SET status = 'SUCCEEDED' WHERE status = 'PENDING'");
+        if (shifts.openShift("desk").isEmpty()) {
+            cashier.open("desk", "Main billing counter", BigDecimal.ZERO);   // counter money needs an open shift
+        }
     }
 
     // ------------------------------------------------------------------ registration
@@ -487,6 +492,73 @@ class HisFlowIT {
         mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/encounters/OP-1/refund-counter")
                         .with(user("billing").roles("BILLING")).with(csrf()))
                 .andExpect(status().isForbidden());
+    }
+
+    // ------------------------------------------------------------------ cashier shifts and day end
+
+    @Test
+    void aShiftIsClosedBlindAndVerifiedBySomeoneElse() {
+        var shift = cashier.open("asha", "OPD counter 1", new BigDecimal("2000"));
+        assertThat(shift.shiftNo()).startsWith("SFT-2026-");
+        assertThatThrownBy(() -> cashier.open("asha", "OPD counter 2", BigDecimal.ZERO)).hasMessageContaining("already have");
+
+        Encounter a = his.openOpVisit(his.register(patient("Shift One", "+919811110030")).uhid(), "CONS-GM", "Dr. Meera Iyer", "asha");
+        his.opBill(a.encounterNo(), "asha");
+        his.collectAtCounter(a.encounterNo(), "PAYMENT", "CASH", new BigDecimal("1000.00"), null, "asha");
+        Encounter b = his.openOpVisit(his.register(patient("Shift Two", "+919811110031")).uhid(), "CONS-GM", "Dr. Meera Iyer", "asha");
+        his.opBill(b.encounterNo(), "asha");
+        assertThatThrownBy(() -> his.collectAtCounter(b.encounterNo(), "PAYMENT", "CASH", new BigDecimal("1000.00"), null,
+                "ravi")).hasMessageContaining("Open your cash shift");
+        his.collectAtCounter(b.encounterNo(), "PAYMENT", "UPI", new BigDecimal("1000.00"), "UPI-77", "asha");
+
+        // drawer: float 2,000 + cash 1,000 = 3,000 expected. A big shortfall is refused without revealing the figure.
+        List<Integer> short1500 = List.of(3, 0, 0, 0, 0, 0);
+        assertThatThrownBy(() -> cashier.close(shift.shiftNo(), "asha", short1500, null, BigDecimal.ZERO,
+                new BigDecimal("1000"), null)).hasMessageContaining("Recount").hasMessageNotContaining("3000");
+        assertThatThrownBy(() -> cashier.close(shift.shiftNo(), "ravi", List.of(6, 0, 0, 0, 0, 0), null, BigDecimal.ZERO,
+                new BigDecimal("1000"), null)).hasMessageContaining("Only asha");
+        // counted 5 x 500 + 2 x 200 + 1 x 50 = 2,950: 50 short, small enough to need no explanation
+        var closed = cashier.close(shift.shiftNo(), "asha", List.of(5, 2, 0, 1, 0, 0), null, BigDecimal.ZERO,
+                new BigDecimal("1000"), null);
+        assertThat(closed.status()).isEqualTo("CLOSED");
+        assertThat(closed.expectedCash()).isEqualByComparingTo("3000.00");
+        assertThat(closed.declaredCash()).isEqualByComparingTo("2950.00");
+        assertThat(closed.variance()).isEqualByComparingTo("-50.00");
+        assertThat(closed.denominations()).isEqualTo("500 x 5, 200 x 2, 50 x 1");
+        assertThat(shifts.openShift("asha")).isEmpty();
+
+        assertThatThrownBy(() -> cashier.verify(shift.shiftNo(), "asha", "DEP-1", "x")).hasMessageContaining("your own shift");
+        assertThatThrownBy(() -> cashier.verify(shift.shiftNo(), "manager", "DEP-1", null)).hasMessageContaining("variance");
+        var verified = cashier.verify(shift.shiftNo(), "manager", "HDFC-DEP-55120", "Short 50 recovered from cashier");
+        assertThat(verified.status()).isEqualTo("VERIFIED");
+        // the database refuses self-verification too
+        assertThatThrownBy(() -> jdbc.update("UPDATE cashier_shifts SET verified_by = cashier WHERE shift_no = ?",
+                shift.shiftNo())).isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+        // and a counter receipt without a shift
+        assertThatThrownBy(() -> jdbc.update("UPDATE receipts SET shift_id = NULL WHERE mode = 'CASH' AND created_by = 'asha'"))
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void dayEndReportAddsUpTheDay() throws Exception {
+        var shift = cashier.open("meena", "IPD / discharge counter", new BigDecimal("500"));
+        Encounter op = his.openOpVisit(his.register(patient("Day End", "+919811110032")).uhid(), "CONS-GM", "Dr. Meera Iyer", "meena");
+        his.opBill(op.encounterNo(), "meena");
+        his.collectAtCounter(op.encounterNo(), "PAYMENT", "CARD", new BigDecimal("1000.00"), "AUTH-1", "meena");
+        var manager = user("manager").roles("MANAGER");
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/reports/day").with(manager))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(shift.shiftNo())))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("shift(s) still open")));
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/shifts/" + shift.shiftNo())
+                .with(manager)).andExpect(status().isOk());
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/shifts/" + shift.shiftNo())
+                .with(user("ravi").roles("BILLING"))).andExpect(status().isForbidden());
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/shifts")
+                .with(user("meena").roles("BILLING"))).andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("count the drawer")));
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/reports/day")
+                .with(user("meena").roles("BILLING"))).andExpect(status().isForbidden());
     }
 
     // ------------------------------------------------------------------ pages

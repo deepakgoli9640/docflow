@@ -14,6 +14,8 @@
       <a th:href="@{/patients}" th:classappend="${page == 'patients'} ? 'on'">Patients</a>
       <a th:href="@{/inpatients}" th:classappend="${page == 'inpatients'} ? 'on'">Visits &amp; admissions</a>
       <a th:href="@{/claims}" th:classappend="${page == 'claims'} ? 'on'" sec:authorize="hasAnyRole('INSURANCE','FINANCE','MANAGER','ADMIN')">Claims</a>
+      <a th:href="@{/shifts}" th:classappend="${page == 'shifts'} ? 'on'">Cash shift</a>
+      <a th:href="@{/reports/day}" th:classappend="${page == 'reports'} ? 'on'" sec:authorize="hasAnyRole('MANAGER','FINANCE','ADMIN')">Day end</a>
       <a th:href="@{/approvals}" th:classappend="${page == 'approvals'} ? 'on'" sec:authorize="hasAnyRole('MANAGER','ADMIN')">Approvals</a>
       <a th:href="@{/bills}" th:classappend="${page == 'bills'} ? 'on'">Payment links</a>
       <a th:href="@{/outbox}" th:classappend="${page == 'outbox'} ? 'on'">HPG requests</a>
@@ -42,8 +44,8 @@
 </th:block>
 
 <span th:fragment="status(s)" class="badge"
-      th:classappend="${s == null} ? '' : (${s.toString() == 'PAID' or s.toString() == 'SUCCEEDED' or s.toString() == 'COMPLETED' or s.toString() == 'CAPTURED' or s.toString() == 'APPLIED' or s.toString() == 'SUCCESS' or s.toString() == 'REPLAYED' or s.toString() == 'SETTLED' or s.toString() == 'APPROVED' or s.toString() == 'ADMITTED' or s.toString() == 'OPEN'} ? 'good'
-        : (${s.toString() == 'AWAITING_PAYMENT' or s.toString() == 'QUEUED' or s.toString() == 'PENDING' or s.toString() == 'PROCESSING' or s.toString() == 'REQUESTED' or s.toString() == 'RETRYABLE' or s.toString() == 'TIMEOUT' or s.toString() == 'DUPLICATE' or s.toString() == 'STALE' or s.toString() == 'QUERY' or s.toString() == 'SUBMITTED' or s.toString() == 'PARTLY_SETTLED' or s.toString() == 'UNPAID' or s.toString() == 'BILLED' or s.toString() == 'DISCHARGED'} ? 'warn'
+      th:classappend="${s == null} ? '' : (${s.toString() == 'PAID' or s.toString() == 'SUCCEEDED' or s.toString() == 'COMPLETED' or s.toString() == 'CAPTURED' or s.toString() == 'APPLIED' or s.toString() == 'SUCCESS' or s.toString() == 'REPLAYED' or s.toString() == 'SETTLED' or s.toString() == 'APPROVED' or s.toString() == 'VERIFIED' or s.toString() == 'ADMITTED' or s.toString() == 'OPEN'} ? 'good'
+        : (${s.toString() == 'AWAITING_PAYMENT' or s.toString() == 'QUEUED' or s.toString() == 'PENDING' or s.toString() == 'PROCESSING' or s.toString() == 'REQUESTED' or s.toString() == 'RETRYABLE' or s.toString() == 'TIMEOUT' or s.toString() == 'DUPLICATE' or s.toString() == 'STALE' or s.toString() == 'QUERY' or s.toString() == 'SUBMITTED' or s.toString() == 'PARTLY_SETTLED' or s.toString() == 'CLOSED' or s.toString() == 'UNPAID' or s.toString() == 'BILLED' or s.toString() == 'DISCHARGED'} ? 'warn'
         : (${s.toString() == 'PARTIALLY_REFUNDED' or s.toString() == 'REFUNDED' or s.toString() == 'UNCHANGED' or s.toString() == 'REFUND_DUE' or s.toString() == 'STATEMENT'} ? 'info'
         : (${s.toString() == 'EXPIRED' or s.toString() == 'CANCELLED' or s.toString() == 'IGNORED'} ? '' : 'bad'))))"
       th:text="${s}">STATUS</span>

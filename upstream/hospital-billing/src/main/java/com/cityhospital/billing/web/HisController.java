@@ -51,6 +51,7 @@ public class HisController {
 
     private final HisService service;
     private final HisRepository his;
+    private final com.cityhospital.billing.his.ShiftRepository shifts;
     private final Dispatcher dispatcher;
     private final ConnectionStore connections;
     private final FaultSwitches faults;
@@ -58,10 +59,12 @@ public class HisController {
     private final BillingProperties properties;
     private final Clock clock;
 
-    public HisController(HisService service, HisRepository his, Dispatcher dispatcher, ConnectionStore connections,
+    public HisController(HisService service, HisRepository his, com.cityhospital.billing.his.ShiftRepository shifts,
+            Dispatcher dispatcher, ConnectionStore connections,
             FaultSwitches faults, HpgHttp http, BillingProperties properties, Clock clock) {
         this.service = service;
         this.his = his;
+        this.shifts = shifts;
         this.dispatcher = dispatcher;
         this.connections = connections;
         this.faults = faults;
@@ -168,8 +171,9 @@ public class HisController {
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     @GetMapping("/encounters/{no}")
-    String encounter(@PathVariable String no, Model model) {
+    String encounter(@PathVariable String no, Model model, java.security.Principal user) {
         Encounter e = service.encounter(no);
+        model.addAttribute("myShift", user == null ? null : shifts.openShift(user.getName()).orElse(null));
         model.addAttribute("e", e);
         model.addAttribute("p", his.patient(e.patientId()).orElseThrow());
         model.addAttribute("account", service.account(e.id()));
