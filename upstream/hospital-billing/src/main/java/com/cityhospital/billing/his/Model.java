@@ -49,12 +49,55 @@ public final class Model {
         }
     }
 
+    /**
+     * A bill. With a payer: gross = payerAmount + patientAmount, and the deductions explain why the payer pays less
+     * than the gross. netPayable = patientAmount - deposits applied (negative: refund due).
+     */
     public record Invoice(UUID id, String invoiceNo, UUID encounterId, String type, BigDecimal gross,
-            BigDecimal depositsApplied, BigDecimal netPayable, String status, String createdBy, Instant createdAt) {
+            BigDecimal depositsApplied, BigDecimal netPayable, String status, String createdBy, Instant createdAt,
+            String payerCode, BigDecimal nonPayable, BigDecimal proportionateCut, BigDecimal copayAmount,
+            BigDecimal overLimit, BigDecimal payerAmount, BigDecimal patientAmount) {
+
+        public boolean hasPayer() {
+            return payerCode != null;
+        }
     }
 
     public record InvoiceLine(int lineNo, String serviceCode, String category, String description, LocalDate serviceDate,
-            BigDecimal quantity, BigDecimal unitRate, BigDecimal amount) {
+            BigDecimal quantity, BigDecimal unitRate, BigDecimal amount, BigDecimal admissible, String remark) {
+    }
+
+    public record Payer(String code, String name, String type, String tpa, String ratePlan, int creditDays,
+            boolean active) {
+
+        public boolean isInsurer() {
+            return "INSURER".equals(type);
+        }
+    }
+
+    public record Coverage(UUID encounterId, String payerCode, String policyNo, String memberId, BigDecimal sumInsured,
+            BigDecimal copayPct, BigDecimal roomRentLimit, String createdBy, Instant createdAt) {
+    }
+
+    public record Preauth(UUID id, String preauthNo, UUID encounterId, String kind, BigDecimal requestedAmount,
+            String diagnosis, String status, BigDecimal approvedAmount, String tpaReference, String remarks,
+            String requestedBy, Instant requestedAt, String decidedBy, Instant decidedAt) {
+
+        public boolean isOpen() {
+            return "REQUESTED".equals(status) || "QUERY".equals(status);
+        }
+    }
+
+    public record Claim(UUID id, String claimNo, UUID encounterId, UUID invoiceId, String payerCode,
+            BigDecimal claimAmount, String status, BigDecimal settledAmount, BigDecimal tdsAmount,
+            BigDecimal disallowedAmount, String disallowanceAction, String utr, String remarks, Instant submittedAt,
+            Instant dueAt, String settledBy, Instant settledAt) {
+
+        /** What the patient must pay because the payer disallowed it (if the hospital chose to bill the patient). */
+        public BigDecimal recoveredFromPatient() {
+            return "BILL_PATIENT".equals(disallowanceAction) && disallowedAmount != null ? disallowedAmount
+                    : BigDecimal.ZERO;
+        }
     }
 
     public record Receipt(UUID id, String receiptNo, UUID patientId, UUID encounterId, UUID invoiceId, String kind,
@@ -63,18 +106,24 @@ public final class Model {
     }
 
     /**
-     * An encounter's account. Money held = advances + payments - refunds. Balance = charges - money held:
-     * positive, the patient owes; negative, the hospital owes the patient (refund due).
+     * An encounter's account. Money held = advances + payments - refunds. The payer's share (insurer, employer) is
+     * not the patient's to pay. Balance = charges - payer share - money held: positive, the patient owes; negative,
+     * the hospital owes the patient (refund due). Before the final bill the payer share is an estimate (what is
+     * approved so far, at most the charges).
      */
     public record Account(BigDecimal charges, BigDecimal advances, BigDecimal payments, BigDecimal refunds,
-            BigDecimal pendingOnline) {
+            BigDecimal pendingOnline, BigDecimal payerShare, boolean payerShareEstimated) {
 
         public BigDecimal held() {
             return advances.add(payments).subtract(refunds);
         }
 
+        public BigDecimal patientShare() {
+            return charges.subtract(payerShare);
+        }
+
         public BigDecimal balance() {
-            return charges.subtract(held());
+            return patientShare().subtract(held());
         }
     }
 }

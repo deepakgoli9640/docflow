@@ -22,32 +22,45 @@
       <div><span th:text="${e.isIp()} ? 'Admission no.' : 'Visit no.'">No.</span><b class="mono" th:text="${e.encounterNo}">enc</b></div>
       <div><span>Department</span><b th:text="${e.department}">dept</b></div>
       <div><span>Doctor</span><b th:text="${e.doctor}">doc</b></div>
-      <div><span>Payer</span><b th:text="${e.ratePlan == 'CASH'} ? 'Self (cash)' : ${e.ratePlan}">Self</b></div>
+      <div><span>Payer</span><b th:text="${payer == null} ? 'Self (cash)' : ${payer.name}">Self</b></div>
+      <div th:if="${coverage != null}"><span>Policy / member</span><b class="mono" th:text="${coverage.policyNo} + ' / ' + ${coverage.memberId}">p</b></div>
+      <div th:if="${payer != null and payer.tpa != null}"><span>TPA</span><b th:text="${payer.tpa}">tpa</b></div>
       <div th:if="${e.isIp()}"><span>Room / bed</span><b th:text="${#strings.replace(e.roomCategory, '_', '-')} + ' · ' + ${e.bed}">room</b></div>
       <div th:if="${e.isIp()}"><span>Admitted</span><b th:text="${@t.full(e.openedAt)}">date</b></div>
       <div th:if="${e.dischargedAt}"><span>Discharged</span><b th:text="${@t.full(e.dischargedAt)}">date</b></div>
     </div>
     <table>
-      <thead><tr><th>Date</th><th>Particulars</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">Amount</th></tr></thead>
+      <thead><tr><th>Date</th><th>Particulars</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">Amount</th>
+        <th class="num" th:if="${inv.hasPayer()}">Admissible</th></tr></thead>
       <tbody>
       <th:block th:each="g : ${groups}">
         <tr class="group"><td colspan="4" th:text="${g.key}">LAB</td>
-          <td class="num" th:text="${@t.inr(@t.sum(g.value))}">0</td></tr>
+          <td class="num" th:text="${@t.inr(@t.sum(g.value))}">0</td><td th:if="${inv.hasPayer()}"></td></tr>
         <tr th:each="l : ${g.value}">
           <td class="muted" th:text="${@t.date(l.serviceDate)}">date</td>
-          <td th:text="${l.description}">item</td>
+          <td><span th:text="${l.description}">item</span><div class="hint" th:if="${l.remark}" th:text="${l.remark}"></div></td>
           <td class="num" th:text="${@t.qty(l.quantity)}">1</td>
           <td class="num" th:text="${@t.inr(l.unitRate)}">0</td>
           <td class="num" th:text="${@t.inr(l.amount)}">0</td>
+          <td class="num" th:if="${inv.hasPayer()}" th:text="${@t.inr(l.admissible)}">0</td>
         </tr>
       </th:block>
       </tbody>
     </table>
     <div class="sums">
       <div><span>Gross amount</span><b th:text="${@t.inr(inv.gross)}">0</b></div>
-      <div><span>Less: advance and payments received</span><b th:text="${@t.inr(inv.depositsApplied)}">0</b></div>
+      <th:block th:if="${inv.hasPayer()}">
+        <div class="muted"><span>Non-payable items</span><span th:text="${@t.inr(inv.nonPayable)}">0</span></div>
+        <div class="muted" th:if="${inv.proportionateCut.signum() > 0}"><span>Room above limit + proportionate deduction</span><span th:text="${@t.inr(inv.proportionateCut)}">0</span></div>
+        <div class="muted" th:if="${inv.copayAmount.signum() > 0}"><span>Co-pay</span><span th:text="${@t.inr(inv.copayAmount)}">0</span></div>
+        <div class="muted" th:if="${inv.overLimit.signum() > 0}"><span>Above the approved amount / limit</span><span th:text="${@t.inr(inv.overLimit)}">0</span></div>
+        <div><span th:text="'Payable by ' + ${payer.name}">Payer</span><b th:text="${@t.inr(inv.payerAmount)}">0</b></div>
+        <div><span>Payable by patient</span><b th:text="${@t.inr(inv.patientAmount)}">0</b></div>
+      </th:block>
+      <div><span th:text="${inv.hasPayer()} ? 'Less: patient advance and payments' : 'Less: advance and payments received'">Less</span><b th:text="${@t.inr(inv.depositsApplied)}">0</b></div>
       <div class="grand"><span th:text="${inv.netPayable.signum() >= 0} ? 'Net payable' : 'Refundable to patient'">Net</span>
         <b th:text="${@t.inr(inv.netPayable.abs())}">0</b></div>
+      <div th:if="${claim != null}"><span>Claim to payer</span><b class="mono" th:text="${claim.claimNo}">CLM</b></div>
       <div th:if="${inv.type != 'INTERIM'}"><span>Status now</span><span th:replace="~{layout :: status(${inv.status})}"></span></div>
     </div>
     <div th:if="${!receipts.isEmpty()}" style="margin-top:20px">
