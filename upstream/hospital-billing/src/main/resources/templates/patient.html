@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head(${p.uhid})}"></head>
+<body>
+<th:block th:replace="~{layout :: top('patients')}"></th:block>
+<main>
+  <p><a th:href="@{/patients}">&larr; Patients</a></p>
+  <h1><span th:text="${p.name}">Name</span> <span class="mono muted" style="font-size:16px" th:text="${p.uhid}">UHID</span></h1>
+  <div class="who-strip">
+    <span>Gender <b th:text="${#strings.capitalize(#strings.toLowerCase(p.gender))}">F</b></span>
+    <span th:if="${age != null}">Age <b th:text="${age}">40</b></span>
+    <span>Mobile <b class="mono" th:text="${p.phone}">+91</b></span>
+    <span>Email <b th:text="${p.email ?: '-'}">-</b></span>
+    <span th:if="${p.address}">Address <b th:text="${p.address}">-</b></span>
+  </div>
+  <div class="grid two">
+    <section class="card">
+      <h2>New outpatient visit</h2>
+      <form th:action="@{/patients/{u}/op-visit(u=${p.uhid})}" method="post">
+        <label for="consultation">Consultation</label>
+        <select id="consultation" name="consultation">
+          <option th:each="s : ${consultations}" th:value="${s.code}" th:text="${s.name}">Consultation</option>
+        </select>
+        <label for="doctor">Doctor</label>
+        <input id="doctor" name="doctor" type="text" value="Dr. Meera Iyer" required>
+        <div class="hint">The first visit also carries the one-time registration fee.</div>
+        <div class="actions"><button class="btn" type="submit">Open OP visit</button></div>
+      </form>
+      <h2 style="margin-top:24px">Admit (inpatient)</h2>
+      <form th:action="@{/patients/{u}/admit(u=${p.uhid})}" method="post">
+        <div class="row">
+          <div><label for="department">Department</label>
+            <select id="department" name="department">
+              <option>General Medicine</option><option>Cardiology</option><option>Orthopaedics</option>
+              <option>General Surgery</option><option>Paediatrics</option>
+            </select></div>
+          <div><label for="adoctor">Treating doctor</label>
+            <input id="adoctor" name="doctor" type="text" value="Dr. Arjun Rao" required></div>
+        </div>
+        <div class="row">
+          <div><label for="room">Room category</label>
+            <select id="room" name="roomCategory">
+              <option th:each="r : ${rooms}" th:value="${r}" th:selected="${r == 'SEMI_PRIVATE'}"
+                      th:text="${#strings.replace(r, '_', '-')} + ' · ' + ${@t.inr(roomRates.get(r))} + '/day'">room</option>
+            </select></div>
+          <div><label for="bed">Bed</label><input id="bed" name="bed" type="text" value="W3-12" required></div>
+        </div>
+        <div class="hint">Room rent, nursing and inpatient doctor visits are charged at the room category's rate.</div>
+        <div class="actions"><button class="btn" type="submit">Admit</button></div>
+      </form>
+    </section>
+    <section class="card">
+      <h2>Visits and admissions</h2>
+      <table>
+        <thead><tr><th>No.</th><th>Type</th><th>Department / doctor</th><th>Status</th><th class="num">Charges</th><th class="num">Balance</th></tr></thead>
+        <tbody>
+        <tr th:if="${encounters.isEmpty()}"><td colspan="6" class="muted">No visits yet.</td></tr>
+        <tr th:each="e : ${encounters}" th:with="a=${accounts.get(e.id)}">
+          <td><a class="mono" th:href="@{/encounters/{n}(n=${e.encounterNo})}" th:text="${e.encounterNo}">OP</a>
+            <div class="hint" th:text="${@t.of(e.openedAt)}">time</div></td>
+          <td th:text="${e.type}">OP</td>
+          <td><span th:text="${e.department}">dept</span><div class="hint" th:text="${e.doctor}">doc</div></td>
+          <td><span th:replace="~{layout :: status(${e.status})}"></span></td>
+          <td class="num" th:text="${@t.inr(a.charges)}">0</td>
+          <td class="num" th:text="${@t.inr(a.balance)}">0</td>
+        </tr>
+        </tbody>
+      </table>
+      <p class="hint">Balance: positive, the patient owes; negative, the hospital owes the patient.</p>
+    </section>
+  </div>
+</main>
+</body>
+</html>

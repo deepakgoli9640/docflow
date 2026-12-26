@@ -6,6 +6,7 @@ import com.cityhospital.billing.outbox.OutboundRequest;
 import com.cityhospital.billing.outbox.OutboxRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -31,9 +32,12 @@ public class BillService {
     private final OutboxRepository outbox;
     private final BillingProperties properties;
     private final Clock clock;
+    private final ApplicationEventPublisher events;
     private final ObjectMapper json = new ObjectMapper();
 
-    public BillService(BillRepository bills, OutboxRepository outbox, BillingProperties properties, Clock clock) {
+    public BillService(BillRepository bills, OutboxRepository outbox, BillingProperties properties, Clock clock,
+            ApplicationEventPublisher events) {
+        this.events = events;
         this.bills = bills;
         this.outbox = outbox;
         this.properties = properties;
@@ -148,6 +152,11 @@ public class BillService {
             bills.history(bill.id(), now, bill.status(), next, source,
                     "HPG payment status " + hpgStatus + (note == null ? "" : ". " + note));
         }
+        if (next == BillStatus.PAID && !bill.status().isPaid()) {
+            events.publishEvent(new MoneyEvents.LinkPaid(bill.id(), updated.hpgPaymentId()));
+        } else if (next != bill.status() && isFinalUnpaid(next)) {
+            events.publishEvent(new MoneyEvents.LinkClosed(bill.id()));
+        }
         return changed ? Applied.APPLIED : Applied.UNCHANGED;
     }
 
@@ -161,6 +170,7 @@ public class BillService {
         Instant now = clock.instant();
         bills.update(withPayment(bill, status, null, null, null, null, null), now);
         bills.history(bill.id(), now, bill.status(), status, "HPG_RESPONSE", note);
+        events.publishEvent(new MoneyEvents.LinkClosed(bill.id()));
     }
 
     /** A manual retry of a parked request: the bill is back in the queue (same key). */
@@ -206,6 +216,11 @@ public class BillService {
             bills.update(b2, now);
             bills.history(bill.id(), now, bill.status(), billNext, source, "Refund of " + r.amount() + " INR: HPG status "
                     + hpgStatus + (failure == null ? "" : " (" + failure + ")"));
+            if (Refund.COMPLETED.equals(next) && !Refund.COMPLETED.equals(r.status())) {
+                events.publishEvent(new MoneyEvents.RefundCompleted(r.id(), bill.id()));
+            } else if (Refund.FAILED.equals(next) && !Refund.FAILED.equals(r.status())) {
+                events.publishEvent(new MoneyEvents.LinkClosed(bill.id()));
+            }
         }
         return changed ? Applied.APPLIED : Applied.UNCHANGED;
     }
@@ -222,6 +237,7 @@ public class BillService {
         Bill bill = bills.find(r.billId()).orElseThrow();
         bills.history(bill.id(), now, bill.status(), bill.status(), "HPG_RESPONSE",
                 "Refund of " + r.amount() + " INR not accepted: " + note);
+        events.publishEvent(new MoneyEvents.LinkClosed(bill.id()));
     }
 
     public Bill get(String billNo) {

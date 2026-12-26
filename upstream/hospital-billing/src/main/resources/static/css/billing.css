@@ -9,8 +9,8 @@ a { color: var(--brand); }
 header.top { background: #2b1a10; color: #f3e9e1; display: flex; align-items: center; gap: 28px; padding: 0 28px; height: 58px; }
 header.top .brand { font-weight: 700; letter-spacing: .2px; }
 header.top .brand small { display: block; font-weight: 400; font-size: 12px; color: #c9b5a6; }
-header.top nav { display: flex; gap: 4px; flex: 1; }
-header.top nav a { color: #f3e9e1; text-decoration: none; padding: 6px 12px; border-radius: 6px; }
+header.top nav { display: flex; gap: 2px; flex: 1; flex-wrap: wrap; }
+header.top nav a { color: #f3e9e1; text-decoration: none; padding: 6px 10px; font-size: 14px; border-radius: 6px; }
 header.top nav a.on, header.top nav a:hover { background: rgba(255,255,255,.12); }
 header.top .who { display: flex; gap: 12px; align-items: center; font-size: 13px; color: #c9b5a6; }
 header.top .who button { background: none; border: 1px solid #6b5444; color: #f3e9e1; border-radius: 6px; padding: 4px 10px; cursor: pointer; }
@@ -82,3 +82,50 @@ details summary { cursor: pointer; color: var(--ink-2); font-size: 13px; }
 pre.body { white-space: pre-wrap; word-break: break-all; font-size: 12px; background: #f6f4ef; padding: 8px; border-radius: 6px; }
 .grid > .card + .card { margin-top: 0; }
 .grid + .card, .grid + section { margin-top: 20px; }
+
+/* ---------------------------------------------------------------- hospital information system */
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 20px; }
+.kpi { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+.kpi span { display: block; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.kpi b { display: block; font-size: 20px; margin-top: 4px; font-variant-numeric: tabular-nums; }
+.kpi.owe b { color: #9a3412; }
+.kpi.back b { color: #1d4ed8; }
+.kpi.even b { color: #166534; }
+.who-strip { display: flex; flex-wrap: wrap; gap: 6px 22px; font-size: 14px; color: var(--muted); margin: -4px 0 18px; }
+.who-strip b { color: var(--ink); font-weight: 600; }
+tr.cancelled td { color: #9ca3af; text-decoration: line-through; }
+tr.cancelled td.reason { text-decoration: none; }
+tr.group td { background: #f7f3ee; font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+tr.total td { font-weight: 700; border-top: 2px solid var(--ink); }
+.row { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
+.row > div { flex: 1 1 140px; }
+.row label { margin-top: 0; }
+.tabs-note { font-size: 13px; color: var(--muted); margin: 6px 0 0; }
+details.more { margin-top: 10px; }
+details.more > summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+
+/* Printable documents: bill and receipt */
+.doc { background: #fff; max-width: 900px; margin: 0 auto; padding: 36px 44px; border: 1px solid var(--line); border-radius: 6px; }
+.doc .letterhead { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid var(--ink); padding-bottom: 12px; }
+.doc .letterhead h1 { margin: 0; font-size: 22px; }
+.doc .letterhead small { display: block; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.doc .title { text-align: center; font-size: 15px; font-weight: 700; letter-spacing: .12em; margin: 16px 0; }
+.doc .meta { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 30px; font-size: 13.5px; margin-bottom: 18px; }
+.doc .meta div { display: flex; gap: 8px; }
+.doc .meta span { color: var(--muted); min-width: 120px; }
+.doc table { font-size: 13.5px; }
+.doc .sums { margin-left: auto; width: 340px; margin-top: 12px; font-size: 14px; }
+.doc .sums div { display: flex; justify-content: space-between; padding: 4px 0; }
+.doc .sums .grand { border-top: 2px solid var(--ink); font-weight: 700; font-size: 16px; padding-top: 8px; }
+.doc .foot { margin-top: 34px; display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); }
+.doc .words { font-style: italic; margin-top: 8px; }
+.doc .amount-box { border: 2px solid var(--ink); display: inline-block; padding: 8px 16px; font-size: 20px; font-weight: 700; }
+.watermark { color: #b45309; font-weight: 700; letter-spacing: .1em; text-align: center; margin-top: -8px; }
+.print-bar { max-width: 900px; margin: 0 auto 12px; display: flex; justify-content: space-between; }
+@media print {
+  header.top, .strip, .print-bar, .alert { display: none !important; }
+  body { background: #fff; }
+  main { padding: 0; }
+  .doc { border: 0; padding: 0; }
+}
+.nowrap { white-space: nowrap; }

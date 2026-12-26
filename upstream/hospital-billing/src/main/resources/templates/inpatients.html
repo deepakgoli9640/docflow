@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head('Visits and admissions')}"></head>
+<body>
+<th:block th:replace="~{layout :: top('inpatients')}"></th:block>
+<main>
+  <h1>Visits and admissions</h1>
+  <p class="sub">Inpatients currently admitted, with their running bill against the advance held. Billing follows up when the
+    charges run ahead of the deposit.</p>
+  <section class="card">
+    <h2>Admitted now (<span th:text="${admitted.size()}">0</span>)</h2>
+    <table>
+      <thead><tr><th>Admission</th><th>Patient</th><th>Room / bed</th><th>Doctor</th><th>Admitted</th>
+        <th class="num">Charges</th><th class="num">Held</th><th class="num">Exposure</th></tr></thead>
+      <tbody>
+      <tr th:if="${admitted.isEmpty()}"><td colspan="8" class="muted">Nobody is admitted.</td></tr>
+      <tr th:each="e : ${admitted}" th:with="a=${accounts.get(e.id)}, pt=${patients.get(e.patientId)}">
+        <td><a class="mono" th:href="@{/encounters/{n}(n=${e.encounterNo})}" th:text="${e.encounterNo}">IP</a></td>
+        <td><span th:text="${pt.name}">name</span><div class="hint mono" th:text="${pt.uhid}">uhid</div></td>
+        <td th:text="${#strings.replace(e.roomCategory, '_', '-')} + ' · ' + ${e.bed}">room</td>
+        <td th:text="${e.doctor}">doc</td>
+        <td class="muted" th:text="${@t.of(e.openedAt)}">time</td>
+        <td class="num" th:text="${@t.inr(a.charges)}">0</td>
+        <td class="num" th:text="${@t.inr(a.held())}">0</td>
+        <td class="num"><span th:if="${a.balance().signum() > 0}" class="badge bad" th:text="${@t.inr(a.balance())}">0</span>
+          <span th:unless="${a.balance().signum() > 0}" class="badge good">covered</span></td>
+      </tr>
+      </tbody>
+    </table>
+    <p class="hint">Exposure: charges not yet covered by the advance. Ask for a top-up deposit.</p>
+  </section>
+  <section class="card">
+    <h2>Recent visits and admissions</h2>
+    <table>
+      <thead><tr><th>No.</th><th>Patient</th><th>Type</th><th>Department</th><th>Status</th><th>Opened</th></tr></thead>
+      <tbody>
+      <tr th:if="${recent.isEmpty()}"><td colspan="6" class="muted">None yet. Register a patient and open a visit.</td></tr>
+      <tr th:each="e : ${recent}">
+        <td><a class="mono" th:href="@{/encounters/{n}(n=${e.encounterNo})}" th:text="${e.encounterNo}">OP</a></td>
+        <td th:text="${allPatients.get(e.patientId).name}">name</td>
+        <td th:text="${e.type}">OP</td>
+        <td th:text="${e.department}">dept</td>
+        <td><span th:replace="~{layout :: status(${e.status})}"></span></td>
+        <td class="muted" th:text="${@t.of(e.openedAt)}">time</td>
+      </tr>
+      </tbody>
+    </table>
+  </section>
+</main>
+</body>
+</html>

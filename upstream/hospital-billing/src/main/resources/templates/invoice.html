@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head(${inv.invoiceNo})}"></head>
+<body>
+<th:block th:replace="~{layout :: top('inpatients')}"></th:block>
+<main>
+  <div class="print-bar">
+    <a th:href="@{/encounters/{n}(n=${e.encounterNo})}">&larr; <span th:text="${e.encounterNo}">enc</span></a>
+    <button class="btn secondary small" type="button" onclick="window.print()">Print</button>
+  </div>
+  <article class="doc">
+    <div class="letterhead">
+      <div><h1>City Hospital</h1><small>Multi-speciality hospital · demo data<br>Billing department</small></div>
+      <div style="text-align:right"><small>Bill no.</small><b class="mono" th:text="${inv.invoiceNo}">FIN</b>
+        <small th:text="${@t.full(inv.createdAt)}">date</small></div>
+    </div>
+    <div class="title" th:text="${inv.type == 'FINAL'} ? 'FINAL BILL (INPATIENT)' : (${inv.type == 'INTERIM'} ? 'INTERIM BILL' : 'OUTPATIENT BILL')">BILL</div>
+    <div class="watermark" th:if="${inv.type == 'INTERIM'}">Running statement · not the final bill</div>
+    <div class="meta">
+      <div><span>Patient</span><b th:text="${p.name}">name</b></div>
+      <div><span>UHID</span><b class="mono" th:text="${p.uhid}">uhid</b></div>
+      <div><span th:text="${e.isIp()} ? 'Admission no.' : 'Visit no.'">No.</span><b class="mono" th:text="${e.encounterNo}">enc</b></div>
+      <div><span>Department</span><b th:text="${e.department}">dept</b></div>
+      <div><span>Doctor</span><b th:text="${e.doctor}">doc</b></div>
+      <div><span>Payer</span><b th:text="${e.ratePlan == 'CASH'} ? 'Self (cash)' : ${e.ratePlan}">Self</b></div>
+      <div th:if="${e.isIp()}"><span>Room / bed</span><b th:text="${#strings.replace(e.roomCategory, '_', '-')} + ' · ' + ${e.bed}">room</b></div>
+      <div th:if="${e.isIp()}"><span>Admitted</span><b th:text="${@t.full(e.openedAt)}">date</b></div>
+      <div th:if="${e.dischargedAt}"><span>Discharged</span><b th:text="${@t.full(e.dischargedAt)}">date</b></div>
+    </div>
+    <table>
+      <thead><tr><th>Date</th><th>Particulars</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">Amount</th></tr></thead>
+      <tbody>
+      <th:block th:each="g : ${groups}">
+        <tr class="group"><td colspan="4" th:text="${g.key}">LAB</td>
+          <td class="num" th:text="${@t.inr(@t.sum(g.value))}">0</td></tr>
+        <tr th:each="l : ${g.value}">
+          <td class="muted" th:text="${@t.date(l.serviceDate)}">date</td>
+          <td th:text="${l.description}">item</td>
+          <td class="num" th:text="${@t.qty(l.quantity)}">1</td>
+          <td class="num" th:text="${@t.inr(l.unitRate)}">0</td>
+          <td class="num" th:text="${@t.inr(l.amount)}">0</td>
+        </tr>
+      </th:block>
+      </tbody>
+    </table>
+    <div class="sums">
+      <div><span>Gross amount</span><b th:text="${@t.inr(inv.gross)}">0</b></div>
+      <div><span>Less: advance and payments received</span><b th:text="${@t.inr(inv.depositsApplied)}">0</b></div>
+      <div class="grand"><span th:text="${inv.netPayable.signum() >= 0} ? 'Net payable' : 'Refundable to patient'">Net</span>
+        <b th:text="${@t.inr(inv.netPayable.abs())}">0</b></div>
+      <div th:if="${inv.type != 'INTERIM'}"><span>Status now</span><span th:replace="~{layout :: status(${inv.status})}"></span></div>
+    </div>
+    <div th:if="${!receipts.isEmpty()}" style="margin-top:20px">
+      <b style="font-size:13px">Money received / refunded until this bill</b>
+      <table>
+        <tbody><tr th:each="r : ${receipts}">
+          <td class="mono" th:text="${r.receiptNo}">RCT</td><td th:text="${r.kind}">kind</td><td th:text="${r.mode}">mode</td>
+          <td class="muted" th:text="${@t.of(r.createdAt)}">t</td>
+          <td class="num" th:text="${(r.kind == 'REFUND' ? '-' : '') + @t.inr(r.amount)}">0</td></tr></tbody>
+      </table>
+    </div>
+    <div class="foot"><span th:text="'Prepared by ' + ${inv.createdBy}">by</span><span>Authorised signatory</span></div>
+  </article>
+</main>
+</body>
+</html>

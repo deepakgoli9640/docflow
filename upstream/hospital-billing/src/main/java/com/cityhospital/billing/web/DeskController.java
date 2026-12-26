@@ -93,7 +93,7 @@ public class DeskController {
 
     @GetMapping("/")
     String home() {
-        return "redirect:/bills";
+        return "redirect:/patients";
     }
 
     // ------------------------------------------------------------------ bills
