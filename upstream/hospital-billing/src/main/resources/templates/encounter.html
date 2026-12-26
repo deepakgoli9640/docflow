@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org">
+<html xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
 <head th:replace="~{layout :: head(${e.encounterNo})}"></head>
 <body>
 <th:block th:replace="~{layout :: top('inpatients')}"></th:block>
@@ -55,6 +55,72 @@
         </tr>
         </tbody>
       </table>
+      <th:block th:if="${!adjustments.isEmpty()}">
+        <h2 style="margin-top:22px">On the bill as well</h2>
+        <p class="tabs-note">What the bill adds to or takes off the charges above: package, GST, approved discounts.</p>
+        <table>
+          <thead><tr><th>Line</th><th class="num">Billed</th></tr></thead>
+          <tbody>
+          <tr th:each="l : ${adjustments}">
+            <td><span th:text="${l.description}">line</span><div class="hint" th:if="${l.remark}" th:text="${l.remark}"></div></td>
+            <td class="num" th:text="${@t.inr(l.amount)}">0</td>
+          </tr>
+          </tbody>
+        </table>
+      </th:block>
+
+      <h2 style="margin-top:22px" th:if="${e.isIp() or !discounts.isEmpty() or open}">Package and discounts</h2>
+      <p th:if="${pkg != null}">Package <b th:text="${pkgDef.name}">pkg</b> at <b th:text="${@t.inr(pkg.price)}">0</b>
+        <span class="hint" th:text="'includes ' + ${pkgDef.stayDays} + ' day(s), pharmacy and consumables up to ' + ${@t.inr(pkgDef.pharmacyCap)} + '; applied by ' + ${pkg.appliedBy}"></span></p>
+      <details th:if="${open and e.isIp() and pkg == null and !packages.isEmpty()}" sec:authorize="hasAnyRole('BILLING','ADMIN')">
+        <summary class="hint">Put this admission on a package</summary>
+        <form th:action="@{/encounters/{n}/package(n=${e.encounterNo})}" method="post">
+          <label for="packageCode">Package (price for this room category)</label>
+          <select id="packageCode" name="packageCode">
+            <option th:each="k : ${packages}" th:value="${k.code}"
+                    th:text="${k.name} + ' - ' + ${@t.inr(packageRates[k.code][e.roomCategory])}">pkg</option>
+          </select>
+          <div class="actions"><button class="btn small" type="submit">Apply package</button></div>
+        </form>
+      </details>
+      <table th:if="${!discounts.isEmpty()}">
+        <thead><tr><th>Discount</th><th>Asked by</th><th>Status</th></tr></thead>
+        <tbody>
+        <tr th:each="d : ${discounts}">
+          <td><span th:text="${d.kind == 'PERCENT' ? #numbers.formatDecimal(d.value, 1, 0) + '%' : @t.inr(d.value)} + ' on ' + ${#strings.toLowerCase(d.scope)}">10%</span>
+            <div class="hint" th:text="${#strings.replace(d.reasonType, '_', ' ')} + ': ' + ${d.reason}">reason</div>
+            <div class="hint" th:if="${d.decidedBy}" th:text="${d.status == 'APPROVED' ? 'Approved' : 'Rejected'} + ' by ' + ${d.decidedBy} + (${d.remarks} ? ': ' + ${d.remarks} : '')"></div>
+            <form th:if="${d.status == 'REQUESTED' and open}" sec:authorize="hasAnyRole('MANAGER','ADMIN')"
+                  th:action="@{/discounts/{id}/decision(id=${d.id})}" method="post" class="inline">
+              <input type="hidden" name="back" th:value="'/encounters/' + ${e.encounterNo}">
+              <input type="text" name="remarks" placeholder="Remarks (needed to reject)" maxlength="200" aria-label="Remarks">
+              <button class="btn small" name="approve" value="true" type="submit">Approve</button>
+              <button class="btn secondary small" name="approve" value="false" type="submit">Reject</button>
+            </form></td>
+          <td th:text="${d.requestedBy}">billing</td>
+          <td><span th:replace="~{layout :: status(${d.status})}"></span></td>
+        </tr>
+        </tbody>
+      </table>
+      <details th:if="${open and coverage == null and #lists.isEmpty(discounts.?[status == 'REQUESTED'])}" sec:authorize="hasAnyRole('BILLING','ADMIN')">
+        <summary class="hint">Ask for a discount (a manager approves it)</summary>
+        <form th:action="@{/encounters/{n}/discounts(n=${e.encounterNo})}" method="post">
+          <div class="row">
+            <div><label for="dscope">On</label><select id="dscope" name="scope">
+              <option th:each="x : ${discountScopes}" th:value="${x}" th:text="${x == 'BILL' ? 'Whole bill' : #strings.capitalize(#strings.toLowerCase(x))}" th:selected="${x == 'BILL'}">BILL</option></select></div>
+            <div><label for="dkind">Type</label><select id="dkind" name="kind"><option value="PERCENT">Percent</option><option value="AMOUNT">Amount (INR)</option></select></div>
+            <div><label for="dvalue">Value</label><input id="dvalue" name="value" type="number" step="0.01" min="0.01" required></div>
+          </div>
+          <label for="dreasonType">Reason</label>
+          <select id="dreasonType" name="reasonType">
+            <option th:each="x : ${discountReasons}" th:value="${x}" th:text="${#strings.capitalize(#strings.toLowerCase(#strings.replace(x, '_', ' ')))}">x</option></select>
+          <label for="dreason">Details</label>
+          <input id="dreason" name="reason" type="text" maxlength="200" required placeholder="e.g. Employee ID E-1042">
+          <div class="hint">Room rent, packages and GST are not discounted.</div>
+          <div class="actions"><button class="btn small" type="submit">Request discount</button></div>
+        </form>
+      </details>
+
       <div th:if="${open}">
         <h2 style="margin-top:22px">Post a charge</h2>
         <form th:action="@{/encounters/{n}/charges(n=${e.encounterNo})}" method="post">
@@ -83,7 +149,7 @@
       <th:block th:if="${coverage == null}">
         <p class="tabs-note">Self-pay (cash tariff). For a cashless insurance or corporate patient, attach the policy or
           employer letter: charges move to the payer's agreed tariff.</p>
-        <details class="more" th:if="${open}"><summary>Attach insurance / corporate</summary>
+        <details class="more" th:if="${open}" sec:authorize="hasAnyRole('INSURANCE','ADMIN')"><summary>Attach insurance / corporate</summary>
           <form th:action="@{/encounters/{n}/coverage(n=${e.encounterNo})}" method="post">
             <label for="payerCode">Payer</label>
             <select id="payerCode" name="payerCode">
@@ -126,7 +192,7 @@
               <td><span th:replace="~{layout :: status(${pa.status})}"></span></td>
             </tr></tbody>
           </table>
-          <th:block th:each="pa : ${preauths}" th:if="${pa.isOpen()}">
+          <th:block th:each="pa : ${preauths}" th:if="${pa.isOpen()}" sec:authorize="hasAnyRole('INSURANCE','ADMIN')">
             <form th:action="@{/encounters/{n}/preauth/{p}/decision(n=${e.encounterNo},p=${pa.preauthNo})}" method="post">
               <label th:text="'TPA answer for ' + ${pa.preauthNo} + ' (from the TPA portal / email)'">answer</label>
               <div class="row">
@@ -138,7 +204,7 @@
               <div class="actions"><button class="btn secondary small" type="submit">Record TPA answer</button></div>
             </form>
           </th:block>
-          <form th:if="${open and #lists.isEmpty(preauths.?[isOpen()])}"
+          <form th:if="${open and #lists.isEmpty(preauths.?[isOpen()])}" sec:authorize="hasAnyRole('INSURANCE','ADMIN')"
                 th:action="@{/encounters/{n}/preauth(n=${e.encounterNo})}" method="post">
             <label th:text="${approved.signum() > 0} ? 'Ask the TPA for more (enhancement)' : 'Request pre-authorisation'">Request</label>
             <div class="row">
@@ -206,14 +272,15 @@
         when HPG reports it completed (webhook, or the poller).</p>
       <div th:if="${excess.signum() > 0}">
         <h2 style="margin-top:20px">Refund the excess: <span th:text="${@t.inr(excess)}">0</span> INR</h2>
-        <form th:action="@{/encounters/{n}/refund-online(n=${e.encounterNo})}" method="post">
+        <p class="hint" sec:authorize="!hasAnyRole('MANAGER','ADMIN')">A refund needs a manager: ask one to open this page.</p>
+        <form th:action="@{/encounters/{n}/refund-online(n=${e.encounterNo})}" method="post" sec:authorize="hasAnyRole('MANAGER','ADMIN')">
           <label for="reason">Online, through HPG (back to the card/UPI the patient paid with)</label>
           <div class="row">
             <div><input id="reason" name="reason" type="text" value="Excess advance refunded at discharge" required maxlength="200"></div>
             <div style="flex:0 0 auto"><button class="btn small" type="submit">Refund through HPG</button></div>
           </div>
         </form>
-        <form th:action="@{/encounters/{n}/refund-counter(n=${e.encounterNo})}" method="post">
+        <form th:action="@{/encounters/{n}/refund-counter(n=${e.encounterNo})}" method="post" sec:authorize="hasAnyRole('MANAGER','ADMIN')">
           <label>At the counter</label>
           <div class="row">
             <div><input name="amount" type="number" step="0.01" min="1" th:value="${excess}" aria-label="Amount"></div>

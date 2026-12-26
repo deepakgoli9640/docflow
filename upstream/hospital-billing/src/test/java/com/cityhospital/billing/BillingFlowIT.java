@@ -359,7 +359,7 @@ class BillingFlowIT {
     // ------------------------------------------------------------------ pages render
 
     @Test
-    @WithMockUser
+    @WithMockUser(roles = "ADMIN")
     void deskPagesRender() throws Exception {
         Bill bill = awaiting("100.00");
         for (String page : List.of("/bills", "/bills/" + bill.billNo(), "/outbox", "/webhooks", "/reconciliation",

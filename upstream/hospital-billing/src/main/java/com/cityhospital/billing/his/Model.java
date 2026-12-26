@@ -20,7 +20,25 @@ public final class Model {
     }
 
     public record ServiceItem(String code, String name, String department, String category, String unit,
-            boolean variablePrice, boolean active) {
+            boolean variablePrice, boolean active, BigDecimal gstRate) {
+    }
+
+    /** A line on a bill: a charge (possibly absorbed by a package), a package, a tax or a discount. */
+    public record BillLine(Long chargeId, String serviceCode, String category, String description, LocalDate serviceDate,
+            BigDecimal quantity, BigDecimal unitRate, BigDecimal amount, String remark) {
+    }
+
+    public record PackageDef(String code, String name, String department, java.util.Set<String> includes,
+            int stayDays, BigDecimal pharmacyCap, boolean active) {
+    }
+
+    public record EncounterPackage(UUID encounterId, String packageCode, BigDecimal price, String appliedBy,
+            Instant appliedAt) {
+    }
+
+    public record Discount(UUID id, UUID encounterId, String scope, String kind, BigDecimal value, String reasonType,
+            String reason, String status, String requestedBy, Instant requestedAt, String decidedBy, Instant decidedAt,
+            String remarks) {
     }
 
     public record Tariff(String serviceCode, String ratePlan, String roomCategory, BigDecimal rate) {

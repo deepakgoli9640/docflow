@@ -46,6 +46,8 @@ import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -279,16 +281,16 @@ class HisFlowIT {
         his.postCharge(ip.encounterNo(), "OT-MINOR", BigDecimal.ONE, null, null, null, "ot");
 
         Invoice fin = his.discharge(ip.encounterNo(), "desk");
-        // 200 + 300 + 1 x (5500 + 1000) + 15000 - 5000 advance
-        assertThat(fin.netPayable()).isEqualByComparingTo("17000.00");
+        // 200 + 300 + 1 x (5500 + 1000) + 15000 + 5% GST on the 5,500 room (275) - 5000 advance
+        assertThat(fin.netPayable()).isEqualByComparingTo("17275.00");
         assertThat(fin.status()).isEqualTo("UNPAID");
-        assertThatThrownBy(() -> his.requestOnline(ip.encounterNo(), "BILL_PAYMENT", new BigDecimal("17000.01"), "desk"))
-                .hasMessageContaining("At most 17000.00");
+        assertThatThrownBy(() -> his.requestOnline(ip.encounterNo(), "BILL_PAYMENT", new BigDecimal("17275.01"), "desk"))
+                .hasMessageContaining("At most 17275.00");
 
         // The family pays 17,500 in cash by mistake... the counter only takes what is owed.
         assertThatThrownBy(() -> his.collectAtCounter(ip.encounterNo(), "PAYMENT", "CASH", new BigDecimal("17500.00"),
-                null, "desk")).hasMessageContaining("At most 17000.00");
-        his.collectAtCounter(ip.encounterNo(), "PAYMENT", "CASH", new BigDecimal("17000.00"), null, "desk");
+                null, "desk")).hasMessageContaining("At most 17275.00");
+        his.collectAtCounter(ip.encounterNo(), "PAYMENT", "CASH", new BigDecimal("17275.00"), null, "desk");
         assertThat(repo.invoice(fin.id()).orElseThrow().status()).isEqualTo("SETTLED");
 
         // A late-cancelled charge cannot happen after discharge, so nothing is due back...
@@ -311,7 +313,8 @@ class HisFlowIT {
     void insuredInpatientIsSplitBetweenInsurerAndPatientAndTheClaimIsSettled() {
         Patient p = his.register(patient("Farah Sheikh", "+919811110010"));
         Encounter ip = his.admit(p.uhid(), "General Surgery", "Dr. Arjun Rao", "PRIVATE", "P-301", "desk");
-        assertThat(his.account(ip.id()).charges()).isEqualByComparingTo("7000.00"); // 200 + 300 + 5500 + 1000 at cash rates
+        // 200 + 300 + 5,500 + 1,000 at cash rates, + 5% GST on a room above 5,000/day (137.50 CGST + 137.50 SGST)
+        assertThat(his.account(ip.id()).charges()).isEqualByComparingTo("7275.00");
 
         his.attachCoverage(ip.encounterNo(), "SUNSHIELD", "SS-POL-7781", "MEM-001", new BigDecimal("300000"),
                 BigDecimal.TEN, new BigDecimal("3500"), "insurance-desk");
@@ -405,10 +408,91 @@ class HisFlowIT {
         assertThat(repo.claimOf(ip.id())).isEmpty();
     }
 
+    // ------------------------------------------------------------------ packages, discounts, GST
+
+    @Test
+    void packageAdmissionBillsThePackagePriceAndOnlyWhatItLeavesOut() {
+        Patient p = his.register(patient("Isha Menon", "+919811110020"));
+        Encounter ip = his.admit(p.uhid(), "General Surgery", "Dr. Arjun Rao", "SEMI_PRIVATE", "S-4", "desk");
+        his.applyPackage(ip.encounterNo(), "PKG-LAP-APPX", "billing");
+        assertThatThrownBy(() -> his.applyPackage(ip.encounterNo(), "PKG-CAG", "billing"))
+                .hasMessageContaining("already on a package");
+        his.postCharge(ip.encounterNo(), "OT-MINOR", BigDecimal.ONE, null, null, null, "ot");
+        his.postCharge(ip.encounterNo(), "PHARMACY", BigDecimal.ONE, new BigDecimal("9500"), null, null, "pharmacy");
+        his.postCharge(ip.encounterNo(), "IMPLANT", BigDecimal.ONE, new BigDecimal("12000"), "Mesh", null, "ot");
+        clock.advance(Duration.ofDays(4));                           // 4 nights on a 3-day package
+
+        Invoice fin = his.discharge(ip.encounterNo(), "desk");
+        // package 80,000 + registration 200 + admission file 300 + 4th day (3,500 room + 800 nursing)
+        // + pharmacy above 8,000 (1,500) + implant 12,000. Semi-private room is under 5,000: no GST.
+        assertThat(fin.gross()).isEqualByComparingTo("98300.00");
+        assertThat(repo.lines(fin.id())).anySatisfy(l -> {
+            assertThat(l.category()).isEqualTo("PACKAGE");
+            assertThat(l.amount()).isEqualByComparingTo("80000");
+        });
+        assertThat(repo.lines(fin.id())).filteredOn(l -> "OT-MINOR".equals(l.serviceCode())).singleElement()
+                .satisfies(l -> assertThat(l.remark()).isEqualTo("In package"));
+    }
+
+    @Test
+    void aDiscountNeedsAManagerWhoDidNotAskForIt() {
+        Patient p = his.register(patient("Ravi Kulkarni", "+919811110021"));
+        Encounter op = his.openOpVisit(p.uhid(), "CONS-GM", "Dr. Meera Iyer", "desk");
+        his.postCharge(op.encounterNo(), "LAB-HBA1C", BigDecimal.ONE, null, null, null, "lab");
+        assertThat(his.account(op.id()).charges()).isEqualByComparingTo("1600.00");   // 200 + 800 + 600
+
+        assertThatThrownBy(() -> his.requestDiscount(op.encounterNo(), "BILL", "PERCENT", new BigDecimal("60"),
+                "HARDSHIP", "x", "billing")).hasMessageContaining("above 50%");
+        var d = his.requestDiscount(op.encounterNo(), "BILL", "PERCENT", new BigDecimal("20"), "SENIOR_CITIZEN",
+                "Age 72, ID checked", "billing");
+        assertThat(his.account(op.id()).charges()).isEqualByComparingTo("1600.00");   // nothing until approved
+        assertThatThrownBy(() -> his.decideDiscount(d.id(), true, null, "billing"))
+                .hasMessageContaining("someone else must approve");
+        his.decideDiscount(d.id(), true, "OK as per senior citizen policy", "manager");
+        assertThatThrownBy(() -> his.decideDiscount(d.id(), true, null, "manager")).hasMessageContaining("already approved");
+        assertThat(his.account(op.id()).charges()).isEqualByComparingTo("1280.00");    // 20% off 1,600
+
+        // and an insured patient gets no hospital discount: the payer's tariff is already negotiated
+        assertThatThrownBy(() -> his.attachCoverage(op.encounterNo(), "ORBITSOFT", "HR/1", "E-1", new BigDecimal("5000"),
+                null, null, "desk")).hasMessageContaining("has a hospital discount");
+
+        Invoice bill = his.opBill(op.encounterNo(), "desk");
+        assertThat(bill.netPayable()).isEqualByComparingTo("1280.00");
+        assertThat(repo.lines(bill.id())).anySatisfy(l -> {
+            assertThat(l.category()).isEqualTo("DISCOUNT");
+            assertThat(l.amount()).isEqualByComparingTo("-320.00");
+            assertThat(l.remark()).isEqualTo("Approved by manager");
+        });
+    }
+
+    @Test
+    void cosmeticWorkCarriesGstOnTheBill() {
+        Patient p = his.register(patient("Neha Kapoor", "+919811110022"));
+        Encounter op = his.openOpVisit(p.uhid(), "CONS-DERM", "Dr. Sana Ali", "desk");
+        his.postCharge(op.encounterNo(), "COSM-LASER", BigDecimal.ONE, null, null, null, "derm");
+        Invoice bill = his.opBill(op.encounterNo(), "desk");
+        assertThat(bill.gross()).isEqualByComparingTo("8180.00");   // 200 + 900 + 6,000 + 9% CGST 540 + 9% SGST 540
+        assertThat(repo.lines(bill.id())).filteredOn(l -> "TAX".equals(l.category())).hasSize(2);
+    }
+
+    @Test
+    void eachStaffRoleSeesOnlyItsOwnDesk() throws Exception {
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/approvals").with(user("billing").roles("BILLING"))).andExpect(status().isForbidden());
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/approvals").with(user("manager").roles("MANAGER", "BILLING"))).andExpect(status().isOk());
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/claims").with(user("billing").roles("BILLING"))).andExpect(status().isForbidden());
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/settings").with(user("finance").roles("FINANCE"))).andExpect(status().isForbidden());
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/claims/CLM-1/settle")
+                        .with(user("insurance").roles("INSURANCE")).with(csrf()))
+                .andExpect(status().isForbidden());
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/encounters/OP-1/refund-counter")
+                        .with(user("billing").roles("BILLING")).with(csrf()))
+                .andExpect(status().isForbidden());
+    }
+
     // ------------------------------------------------------------------ pages
 
     @Test
-    @WithMockUser(username = "desk")
+    @WithMockUser(username = "desk", roles = "ADMIN")
     void deskPagesRender() throws Exception {
         Patient p = his.register(patient("Page Test", "+919811110007"));
         Encounter ip = his.admit(p.uhid(), "General Medicine", "Dr. Arjun Rao", "GENERAL", "G-1", "desk");
@@ -416,7 +500,7 @@ class HisFlowIT {
         Invoice interim = his.interimBill(ip.encounterNo(), "desk");
         for (String page : List.of("/patients", "/patients?q=Page", "/patients/" + p.uhid(), "/inpatients",
                 "/encounters/" + ip.encounterNo(), "/invoices/" + interim.invoiceNo(), "/receipts/" + r.receiptNo(),
-                "/tariff", "/claims", "/claims?status=SUBMITTED")) {
+                "/tariff", "/claims", "/claims?status=SUBMITTED", "/approvals")) {
             mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(page))
                     .andExpect(status().isOk());
         }

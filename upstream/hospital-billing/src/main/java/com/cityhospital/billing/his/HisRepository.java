@@ -18,7 +18,9 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -30,7 +32,7 @@ public class HisRepository {
             rs.getString("phone"), rs.getString("email"), rs.getString("address"), instant(rs, "created_at"));
     private static final RowMapper<ServiceItem> SERVICE = (rs, i) -> new ServiceItem(rs.getString("code"),
             rs.getString("name"), rs.getString("department"), rs.getString("category"), rs.getString("unit"),
-            rs.getBoolean("variable_price"), rs.getBoolean("active"));
+            rs.getBoolean("variable_price"), rs.getBoolean("active"), rs.getBigDecimal("gst_rate"));
     private static final RowMapper<Encounter> ENCOUNTER = (rs, i) -> new Encounter(rs.getObject("id", UUID.class),
             rs.getString("encounter_no"), rs.getObject("patient_id", UUID.class), rs.getString("type"),
             rs.getString("department"), rs.getString("doctor"), rs.getString("room_category"), rs.getString("bed"),
@@ -207,7 +209,7 @@ public class HisRepository {
 
     // ---------------------------------------------------------------- invoices
 
-    public void insert(Invoice inv, List<Charge> lines, List<ClaimSplitter.LineResult> split) {
+    public void insert(Invoice inv, List<Model.BillLine> lines, List<ClaimSplitter.LineResult> split) {
         jdbc.update("INSERT INTO invoices (id, invoice_no, encounter_id, type, gross, deposits_applied, net_payable, status, "
                         + "created_by, created_at, payer_code, non_payable, proportionate_cut, copay_amount, over_limit, "
                         + "payer_amount, patient_amount) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", inv.id(), inv.invoiceNo(),
@@ -215,12 +217,15 @@ public class HisRepository {
                 inv.createdBy(), ts(inv.createdAt()), inv.payerCode(), inv.nonPayable(), inv.proportionateCut(),
                 inv.copayAmount(), inv.overLimit(), inv.payerAmount(), inv.patientAmount());
         for (int n = 0; n < lines.size(); n++) {
-            Charge c = lines.get(n);
+            Model.BillLine c = lines.get(n);
             ClaimSplitter.LineResult r = split == null ? null : split.get(n);
+            String remark = r != null && r.remark() != null ? r.remark() : c.remark();
             jdbc.update("INSERT INTO invoice_lines (invoice_id, line_no, charge_id, service_code, category, description, "
                             + "service_date, quantity, unit_rate, amount, admissible, remark) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-                    inv.id(), n + 1, c.id(), c.serviceCode(), c.category(), c.description(), Date.valueOf(c.serviceDate()),
-                    c.quantity(), c.unitRate(), c.amount(), r == null ? null : r.admissible(), r == null ? null : r.remark());
+                    inv.id(), n + 1, c.chargeId(), c.serviceCode(), c.category(), c.description(),
+                    Date.valueOf(c.serviceDate() == null ? inv.createdAt().atZone(java.time.ZoneOffset.UTC).toLocalDate()
+                            : c.serviceDate()),
+                    c.quantity(), c.unitRate(), c.amount(), r == null ? null : r.admissible(), remark);
         }
     }
 
@@ -425,6 +430,80 @@ public class HisRepository {
                 (rs, i) -> new Ageing(rs.getString(1), rs.getString(2), rs.getInt(3), rs.getBigDecimal(4),
                         rs.getBigDecimal(5), rs.getBigDecimal(6), rs.getBigDecimal(7), rs.getBigDecimal(8)),
                 t, t, t, t, t, t);
+    }
+
+    // ---------------------------------------------------------------- packages, discounts, GST
+
+    private static final RowMapper<Model.PackageDef> PACKAGE = (rs, i) -> new Model.PackageDef(rs.getString("code"),
+            rs.getString("name"), rs.getString("department"),
+            java.util.Set.of(rs.getString("includes").split(",")), rs.getInt("stay_days"),
+            rs.getBigDecimal("pharmacy_cap"), rs.getBoolean("active"));
+    private static final RowMapper<Model.Discount> DISCOUNT = (rs, i) -> new Model.Discount(rs.getObject("id", UUID.class),
+            rs.getObject("encounter_id", UUID.class), rs.getString("scope"), rs.getString("kind"),
+            rs.getBigDecimal("value"), rs.getString("reason_type"), rs.getString("reason"), rs.getString("status"),
+            rs.getString("requested_by"), instant(rs, "requested_at"), rs.getString("decided_by"),
+            instant(rs, "decided_at"), rs.getString("remarks"));
+
+    public List<Model.PackageDef> packages() {
+        return jdbc.query("SELECT * FROM packages WHERE active ORDER BY name", PACKAGE);
+    }
+
+    public Optional<Model.PackageDef> packageDef(String code) {
+        return jdbc.query("SELECT * FROM packages WHERE code = ?", PACKAGE, code).stream().findFirst();
+    }
+
+    public Optional<BigDecimal> packagePrice(String code, String roomCategory) {
+        return jdbc.query("SELECT price FROM package_rates WHERE package_code = ? AND room_category = ?",
+                (rs, i) -> rs.getBigDecimal(1), code, roomCategory).stream().findFirst();
+    }
+
+    public Map<String, Map<String, BigDecimal>> packageRates() {
+        Map<String, Map<String, BigDecimal>> out = new java.util.LinkedHashMap<>();
+        jdbc.query("SELECT * FROM package_rates ORDER BY package_code, price", (org.springframework.jdbc.core.RowCallbackHandler) rs ->
+                out.computeIfAbsent(rs.getString("package_code"), k -> new java.util.LinkedHashMap<>())
+                        .put(rs.getString("room_category"), rs.getBigDecimal("price")));
+        return out;
+    }
+
+    public Optional<Model.EncounterPackage> encounterPackage(UUID encounterId) {
+        return jdbc.query("SELECT * FROM encounter_packages WHERE encounter_id = ?", (rs, i) -> new Model.EncounterPackage(
+                rs.getObject("encounter_id", UUID.class), rs.getString("package_code"), rs.getBigDecimal("price"),
+                rs.getString("applied_by"), instant(rs, "applied_at")), encounterId).stream().findFirst();
+    }
+
+    public void insert(Model.EncounterPackage p) {
+        jdbc.update("INSERT INTO encounter_packages (encounter_id, package_code, price, applied_by, applied_at) "
+                + "VALUES (?,?,?,?,?)", p.encounterId(), p.packageCode(), p.price(), p.appliedBy(), ts(p.appliedAt()));
+    }
+
+    public void insert(Model.Discount d) {
+        jdbc.update("INSERT INTO discounts (id, encounter_id, scope, kind, value, reason_type, reason, status, "
+                        + "requested_by, requested_at) VALUES (?,?,?,?,?,?,?,?,?,?)", d.id(), d.encounterId(), d.scope(),
+                d.kind(), d.value(), d.reasonType(), d.reason(), d.status(), d.requestedBy(), ts(d.requestedAt()));
+    }
+
+    public List<Model.Discount> discounts(UUID encounterId) {
+        return jdbc.query("SELECT * FROM discounts WHERE encounter_id = ? ORDER BY requested_at", DISCOUNT, encounterId);
+    }
+
+    public List<Model.Discount> pendingDiscounts() {
+        return jdbc.query("SELECT * FROM discounts WHERE status = 'REQUESTED' ORDER BY requested_at", DISCOUNT);
+    }
+
+    public Optional<Model.Discount> lockDiscount(UUID id) {
+        return jdbc.query("SELECT * FROM discounts WHERE id = ? FOR UPDATE", DISCOUNT, id).stream().findFirst();
+    }
+
+    public void decideDiscount(UUID id, String status, String by, String remarks, Instant now) {
+        jdbc.update("UPDATE discounts SET status = ?, decided_by = ?, remarks = ?, decided_at = ? WHERE id = ?",
+                status, by, remarks, ts(now), id);
+    }
+
+    public Map<String, BigDecimal> gstRates() {
+        Map<String, BigDecimal> out = new HashMap<>();
+        jdbc.query("SELECT code, gst_rate FROM services WHERE gst_rate > 0",
+                (org.springframework.jdbc.core.RowCallbackHandler) rs -> out.put(rs.getString(1), rs.getBigDecimal(2)));
+        return out;
     }
 
     private static Instant instant(ResultSet rs, String col) throws SQLException {

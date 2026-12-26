@@ -63,7 +63,9 @@ public final class ClaimSplitter {
             gross = gross.add(l.amount());
             BigDecimal ok;
             String remark = null;
-            if (NON_PAYABLE.contains(l.category())) {
+            if ("DISCOUNT".equals(l.category())) {
+                ok = BigDecimal.ZERO;          // the hospital's concession to the patient; the payer's share is unchanged
+            } else if (NON_PAYABLE.contains(l.category())) {
                 ok = BigDecimal.ZERO;
                 nonPayable = nonPayable.add(l.amount());
                 remark = "Not payable under the policy";
@@ -77,7 +79,7 @@ public final class ClaimSplitter {
             } else {
                 ok = l.amount();
             }
-            if (!NON_PAYABLE.contains(l.category())) {
+            if (!NON_PAYABLE.contains(l.category()) && !"DISCOUNT".equals(l.category())) {
                 cut = cut.add(l.amount().subtract(ok));
             }
             admissible = admissible.add(ok);
