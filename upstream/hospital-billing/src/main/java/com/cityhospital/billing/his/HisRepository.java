@@ -72,7 +72,7 @@ public class HisRepository {
             rs.getString("receipt_no"), rs.getObject("patient_id", UUID.class), rs.getObject("encounter_id", UUID.class),
             rs.getObject("invoice_id", UUID.class), rs.getString("kind"), rs.getString("mode"), rs.getBigDecimal("amount"),
             rs.getObject("bill_id", UUID.class), rs.getObject("refund_id", UUID.class), rs.getString("reference"),
-            rs.getString("created_by"), instant(rs, "created_at"));
+            rs.getString("created_by"), instant(rs, "created_at"), rs.getObject("shift_id", UUID.class));
 
     private final JdbcTemplate jdbc;
 
@@ -262,9 +262,10 @@ public class HisRepository {
     /** @return false if this link or refund already has its receipt (webhook and poll both reporting it) */
     public boolean insert(Receipt r) {
         return jdbc.update("INSERT INTO receipts (id, receipt_no, patient_id, encounter_id, invoice_id, kind, mode, amount, "
-                        + "bill_id, refund_id, reference, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) "
+                        + "bill_id, refund_id, reference, created_by, created_at, shift_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
                         + "ON CONFLICT DO NOTHING", r.id(), r.receiptNo(), r.patientId(), r.encounterId(), r.invoiceId(),
-                r.kind(), r.mode(), r.amount(), r.billId(), r.refundId(), r.reference(), r.createdBy(), ts(r.createdAt())) == 1;
+                r.kind(), r.mode(), r.amount(), r.billId(), r.refundId(), r.reference(), r.createdBy(), ts(r.createdAt()),
+                r.shiftId()) == 1;
     }
 
     public boolean receiptForBill(UUID billId) {

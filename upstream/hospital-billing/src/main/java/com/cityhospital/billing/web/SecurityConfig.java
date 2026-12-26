@@ -52,6 +52,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/discounts/**", "/encounters/*/refund-online",
                                 "/encounters/*/refund-counter").hasAnyRole("MANAGER", "ADMIN")
                         .requestMatchers("/approvals").hasAnyRole("MANAGER", "ADMIN")
+                        .requestMatchers(HttpMethod.POST, "/shifts/*/verify").hasAnyRole("MANAGER", "FINANCE", "ADMIN")
+                        .requestMatchers("/reports/**").hasAnyRole("MANAGER", "FINANCE", "ADMIN")
                         .requestMatchers("/settings", "/settings/**").hasRole("ADMIN")
                         .anyRequest().authenticated())
                 .formLogin(f -> f.loginPage("/login").defaultSuccessUrl("/bills", true).permitAll())

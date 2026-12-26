@@ -74,7 +74,16 @@ Sample payers (demo names): two insurers via TPAs and one employer.
 | **GST** | Healthcare is exempt. Room rent above 5,000/day (not ICU) carries 5%; cosmetic procedures 18%. Shown on the bill as CGST + SGST halves. |
 | **Roles** | Sign in as `billing`, `insurance`, `manager` or `finance` (same password as the desk account) to see each desk: billing posts charges, bills and collects; insurance handles payers and pre-auth; manager approves discounts and refunds; finance settles claims. The desk account is the administrator. |
 
-Still to come: cashier shift closing and day-end reports.
+### Cashier shifts and the day-end report
+
+| Step | In the app | Rule |
+|---|---|---|
+| Open shift | **Cash shift** → *Open shift* | Counter and opening float. One open shift per cashier (unique partial index). A counter receipt or refund voucher **must** belong to the cashier's open shift (checked in code and by a database constraint, added `NOT VALID` so rows from before shifts existed are not rejected). Online (HPG) money belongs to no shift. |
+| Close (blind) | *Close shift* | The cashier counts notes by denomination and declares card and UPI totals from the terminal / UPI report **without seeing the system figure**. Off by more than 100 → refused until recounted or explained (the refusal does not reveal the figure). Variance = declared − expected, stored as a generated column. The close takes `FOR UPDATE` on the shift; every receipt takes `FOR SHARE`, so no receipt can slip into a shift while it is counted. |
+| Verify | shift page (manager / finance) | Someone other than the cashier (also a database check) records the bank deposit or handover reference, and a decision on any variance. |
+| Day end | **Day end** (manager / finance) | Collections by mode (advances, bill payments, refunds, net) and by department; every shift with expected vs counted and status (warns about open or unverified shifts); bills raised with payer / patient share, GST, discounts, package revenue; positions now: deposits held, owed by patients, owed by payers. Print-friendly. |
+
+All four stages of the hospital module are now in place.
 
 ## Run it (Windows)
 

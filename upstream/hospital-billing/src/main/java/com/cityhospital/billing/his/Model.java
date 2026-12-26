@@ -120,7 +120,31 @@ public final class Model {
 
     public record Receipt(UUID id, String receiptNo, UUID patientId, UUID encounterId, UUID invoiceId, String kind,
             String mode, BigDecimal amount, UUID billId, UUID refundId, String reference, String createdBy,
-            Instant createdAt) {
+            Instant createdAt, UUID shiftId) {
+    }
+
+    /** A cashier's shift at a counter. Expected figures are filled in at close, from the shift's receipts. */
+    public record Shift(UUID id, String shiftNo, String cashier, String counter, BigDecimal openingFloat,
+            Instant openedAt, String status, Instant closedAt, String denominations, BigDecimal declaredCash,
+            BigDecimal declaredCard, BigDecimal declaredUpi, BigDecimal expectedCash, BigDecimal expectedCard,
+            BigDecimal expectedUpi, BigDecimal variance, String closeRemarks, String verifiedBy, Instant verifiedAt,
+            String depositRef, String verifyRemarks) {
+
+        public boolean isOpen() {
+            return "OPEN".equals(status);
+        }
+
+        public BigDecimal cashVariance() {
+            return declaredCash == null ? null : declaredCash.subtract(expectedCash);
+        }
+
+        public BigDecimal cardVariance() {
+            return declaredCard == null ? null : declaredCard.subtract(expectedCard);
+        }
+
+        public BigDecimal upiVariance() {
+            return declaredUpi == null ? null : declaredUpi.subtract(expectedUpi);
+        }
     }
 
     /**

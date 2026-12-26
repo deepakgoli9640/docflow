@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head('Day-end report')}"></head>
+<body>
+<th:block th:replace="~{layout :: top('reports')}"></th:block>
+<main>
+  <form class="noprint" method="get" th:action="@{/reports/day}" style="display:flex;gap:10px;align-items:end;margin-bottom:12px">
+    <div><label for="date">Date</label><input id="date" type="date" name="date" th:value="${date}"></div>
+    <button class="btn secondary small" type="submit">Show</button>
+    <button class="btn secondary small" type="button" onclick="window.print()">Print</button>
+  </form>
+  <section class="card doc">
+    <div class="doc-head"><div><h2>City Hospital</h2><div class="hint">Day-end collection and billing report</div></div>
+      <div class="num"><b th:text="${@t.date(date)}">date</b><div class="hint" th:text="'generated ' + ${@t.full(generatedAt)}"></div></div></div>
+
+    <p th:if="${openShifts > 0 or unverified > 0}" class="alert note">
+      <span th:if="${openShifts > 0}"><b th:text="${openShifts}">1</b> shift(s) still open: their cash is not counted yet. </span>
+      <span th:if="${unverified > 0}"><b th:text="${unverified}">1</b> closed shift(s) not verified yet.</span></p>
+
+    <div class="kpis">
+      <div class="kpi"><span>Collected (net)</span><b th:text="${@t.inr(total[3])}">0</b></div>
+      <div class="kpi"><span>Billed (OP + final)</span><b th:text="${@t.inr(billedGross)}">0</b></div>
+      <div class="kpi"><span>Shift variance</span><b th:text="${@t.inr(variance)}">0</b></div>
+      <div class="kpi"><span>Receipts / vouchers</span><b th:text="${receiptCount}">0</b></div>
+    </div>
+
+    <h2>Collections by mode</h2>
+    <table class="recon">
+      <thead><tr><th>Mode</th><th class="num">Advances</th><th class="num">Bill payments</th><th class="num">Refunds</th><th class="num">Net</th></tr></thead>
+      <tbody>
+      <tr th:each="m : ${byMode}">
+        <td><span th:text="${m.key == 'ONLINE' ? 'Online (HPG)' : (m.key == 'UPI' ? 'UPI' : #strings.capitalize(#strings.toLowerCase(m.key)))}">Cash</span>
+          <div class="hint" th:if="${m.key == 'ONLINE'}">settles to the bank through HPG; see Reconciliation</div></td>
+        <td class="num" th:text="${@t.inr(m.value[0])}">0</td><td class="num" th:text="${@t.inr(m.value[1])}">0</td>
+        <td class="num" th:text="${@t.inr(m.value[2])}">0</td><td class="num"><b th:text="${@t.inr(m.value[3])}">0</b></td>
+      </tr>
+      <tr class="total"><td>Total</td><td class="num" th:text="${@t.inr(total[0])}">0</td><td class="num" th:text="${@t.inr(total[1])}">0</td>
+        <td class="num" th:text="${@t.inr(total[2])}">0</td><td class="num" th:text="${@t.inr(total[3])}">0</td></tr>
+      </tbody>
+    </table>
+
+    <h2 style="margin-top:18px">Collections by department</h2>
+    <table>
+      <thead><tr><th>Department</th><th class="num">Transactions</th><th class="num">Collected</th><th class="num">Refunded</th></tr></thead>
+      <tbody>
+      <tr th:if="${departments.isEmpty()}"><td colspan="4" class="muted">Nothing collected.</td></tr>
+      <tr th:each="d : ${departments}"><td th:text="${d.department}">dept</td><td class="num" th:text="${d.receipts}">0</td>
+        <td class="num" th:text="${@t.inr(d.collected)}">0</td><td class="num" th:text="${@t.inr(d.refunded)}">0</td></tr>
+      </tbody>
+    </table>
+
+    <h2 style="margin-top:18px">Cash shifts</h2>
+    <table>
+      <thead><tr><th>Shift</th><th>Cashier / counter</th><th class="num">Cash expected</th><th class="num">Cash counted</th><th class="num">Variance (all modes)</th><th>Status</th></tr></thead>
+      <tbody>
+      <tr th:if="${shifts.isEmpty()}"><td colspan="6" class="muted">No shifts.</td></tr>
+      <tr th:each="s : ${shifts}">
+        <td><a class="mono" th:href="@{/shifts/{n}(n=${s.shiftNo})}" th:text="${s.shiftNo}">SFT</a></td>
+        <td th:text="${s.cashier} + ' · ' + ${s.counter}">c</td>
+        <td class="num" th:text="${s.expectedCash == null ? 'open' : @t.inr(s.expectedCash)}">0</td>
+        <td class="num" th:text="${s.declaredCash == null ? '-' : @t.inr(s.declaredCash)}">0</td>
+        <td class="num" th:classappend="${s.variance != null and s.variance.signum() != 0} ? 'owe'" th:text="${s.variance == null ? '-' : @t.inr(s.variance)}">0</td>
+        <td><span th:replace="~{layout :: status(${s.status})}"></span><div class="hint" th:if="${s.depositRef}" th:text="'deposit ' + ${s.depositRef}"></div></td>
+      </tr>
+      </tbody>
+    </table>
+
+    <h2 style="margin-top:18px">Billing</h2>
+    <table class="recon">
+      <thead><tr><th>Bills</th><th class="num">Count</th><th class="num">Gross</th><th class="num">Payer share</th><th class="num">Patient share</th></tr></thead>
+      <tbody>
+      <tr th:if="${billed.isEmpty()}"><td colspan="5" class="muted">No bills.</td></tr>
+      <tr th:each="b : ${billed}"><td th:text="${b.type == 'OP' ? 'Outpatient bills' : 'Final (inpatient) bills'}">OP</td>
+        <td class="num" th:text="${b.count}">0</td><td class="num" th:text="${@t.inr(b.gross)}">0</td>
+        <td class="num" th:text="${@t.inr(b.payer)}">0</td><td class="num" th:text="${@t.inr(b.patient)}">0</td></tr>
+      <tr class="total" th:if="${!billed.isEmpty()}"><td>Total</td><td></td><td class="num" th:text="${@t.inr(billedGross)}">0</td>
+        <td class="num" th:text="${@t.inr(billedPayer)}">0</td><td class="num" th:text="${@t.inr(billedPatient)}">0</td></tr>
+      </tbody>
+    </table>
+    <dl class="meta">
+      <dt>of which GST (CGST + SGST)</dt><dd th:text="${@t.inr(gst)}">0</dd>
+      <dt>Discounts given</dt><dd th:text="${@t.inr(discounts)}">0</dd>
+      <dt>Package revenue</dt><dd th:text="${@t.inr(packages)}">0</dd>
+    </dl>
+
+    <h2 style="margin-top:18px">Positions now</h2>
+    <dl class="meta">
+      <dt>Deposits held (admitted patients)</dt><dd th:text="${@t.inr(depositsHeld)}">0</dd>
+      <dt>Owed by patients (billed, unpaid)</dt><dd th:text="${@t.inr(owed)}">0</dd>
+      <dt>Owed by insurers / employers</dt><dd><span th:text="${@t.inr(claimsOutstanding)}">0</span> · <a th:href="@{/claims}">claims</a></dd>
+    </dl>
+    <table th:if="${!owing.isEmpty()}">
+      <thead><tr><th>Visit</th><th>Patient</th><th class="num">Owes</th></tr></thead>
+      <tbody><tr th:each="o : ${owing}">
+        <td><a class="mono" th:href="@{/encounters/{n}(n=${o.e.encounterNo})}" th:text="${o.e.encounterNo}">IP</a></td>
+        <td th:text="${o.patient.name}">p</td><td class="num" th:text="${@t.inr(o.balance)}">0</td></tr></tbody>
+    </table>
+  </section>
+</main>
+</body>
+</html>

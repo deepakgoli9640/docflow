@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head(${s.shiftNo})}"></head>
+<body>
+<th:block th:replace="~{layout :: top('shifts')}"></th:block>
+<main>
+  <p><a th:href="@{/shifts}">&larr; Cash shifts</a> <button class="btn secondary small" style="float:right" onclick="window.print()">Print</button></p>
+  <section class="card doc">
+    <div class="doc-head"><div><h2>City Hospital</h2><div class="hint">Cash shift report</div></div>
+      <div class="num"><div class="hint">Shift</div><b class="mono" th:text="${s.shiftNo}">SFT</b>
+        <div><span th:replace="~{layout :: status(${s.status})}"></span></div></div></div>
+    <dl class="meta">
+      <dt>Cashier</dt><dd th:text="${s.cashier}">billing</dd>
+      <dt>Counter</dt><dd th:text="${s.counter}">counter</dd>
+      <dt>Opened</dt><dd th:text="${@t.full(s.openedAt)}">t</dd>
+      <dt>Closed</dt><dd th:text="${s.closedAt == null ? 'still open' : @t.full(s.closedAt)}">t</dd>
+      <dt th:if="${s.verifiedBy}">Verified</dt><dd th:if="${s.verifiedBy}" th:text="${s.verifiedBy} + ', ' + ${@t.full(s.verifiedAt)} + ' · deposit ' + ${s.depositRef}">v</dd>
+    </dl>
+    <table th:if="${!s.isOpen()}" class="recon">
+      <thead><tr><th>Mode</th><th class="num">Expected (system)</th><th class="num">Declared (counted)</th><th class="num">Variance</th></tr></thead>
+      <tbody>
+      <tr><td>Cash <span class="hint" th:text="'(incl. float ' + ${@t.inr(s.openingFloat)} + ')'"></span><div class="hint" th:text="${s.denominations}"></div></td>
+        <td class="num" th:text="${@t.inr(s.expectedCash)}">0</td><td class="num" th:text="${@t.inr(s.declaredCash)}">0</td>
+        <td class="num" th:classappend="${s.cashVariance().signum() != 0} ? 'owe'" th:text="${@t.inr(s.cashVariance())}">0</td></tr>
+      <tr><td>Card</td><td class="num" th:text="${@t.inr(s.expectedCard)}">0</td><td class="num" th:text="${@t.inr(s.declaredCard)}">0</td>
+        <td class="num" th:classappend="${s.cardVariance().signum() != 0} ? 'owe'" th:text="${@t.inr(s.cardVariance())}">0</td></tr>
+      <tr><td>UPI</td><td class="num" th:text="${@t.inr(s.expectedUpi)}">0</td><td class="num" th:text="${@t.inr(s.declaredUpi)}">0</td>
+        <td class="num" th:classappend="${s.upiVariance().signum() != 0} ? 'owe'" th:text="${@t.inr(s.upiVariance())}">0</td></tr>
+      <tr class="total"><td>Total</td>
+        <td class="num" th:text="${@t.inr(s.expectedCash.add(s.expectedCard).add(s.expectedUpi))}">0</td>
+        <td class="num" th:text="${@t.inr(s.declaredCash.add(s.declaredCard).add(s.declaredUpi))}">0</td>
+        <td class="num" th:text="${@t.inr(s.variance)}">0</td></tr>
+      </tbody>
+    </table>
+    <p th:if="${s.closeRemarks}" class="hint" th:text="'Cashier: ' + ${s.closeRemarks}"></p>
+    <p th:if="${s.verifyRemarks}" class="hint" th:text="'Verifier: ' + ${s.verifyRemarks}"></p>
+    <p th:if="${s.isOpen() and expectedNow == null}" class="alert note">The shift is open. Its system totals are shown
+      after the cashier counts and closes it.</p>
+    <p th:if="${expectedNow != null}" class="hint" th:text="'Supervisor view, so far: cash ' + ${@t.inr(expectedNow['CASH'])} + ', card ' + ${@t.inr(expectedNow['CARD'])} + ', UPI ' + ${@t.inr(expectedNow['UPI'])}"></p>
+
+    <h2 style="margin-top:18px">Transactions</h2>
+    <table>
+      <thead><tr><th>No.</th><th>Visit</th><th>Kind</th><th>Mode</th><th>Ref</th><th>Time</th><th class="num">Amount</th></tr></thead>
+      <tbody>
+      <tr th:if="${receipts.isEmpty()}"><td colspan="7" class="muted">No counter transactions.</td></tr>
+      <tr th:each="r : ${receipts}">
+        <td><a class="mono" th:href="@{/receipts/{n}(n=${r.receiptNo})}" th:text="${r.receiptNo}">RCT</a></td>
+        <td><a class="mono" th:href="@{/encounters/{n}(n=${encounters[r.encounterId].encounterNo})}" th:text="${encounters[r.encounterId].encounterNo}">OP</a></td>
+        <td th:text="${r.kind}">PAYMENT</td><td th:text="${r.mode}">CASH</td>
+        <td class="hint" th:text="${r.reference}"></td>
+        <td class="nowrap" th:text="${@t.full(r.createdAt)}">t</td>
+        <td class="num" th:text="${r.kind == 'REFUND' ? '-' + @t.inr(r.amount) : @t.inr(r.amount)}">0</td>
+      </tr>
+      </tbody>
+    </table>
+  </section>
+  <section class="card" th:if="${supervisor and s.status == 'CLOSED'}" style="margin-top:18px">
+    <h2>Verify this shift</h2>
+    <form th:action="@{/shifts/{n}/verify(n=${s.shiftNo})}" method="post">
+      <div class="row">
+        <div><label for="depositRef">Bank deposit slip / handover ref</label><input id="depositRef" name="depositRef" type="text" maxlength="60" required></div>
+        <div><label for="vremarks">Remarks (needed if there is a variance)</label><input id="vremarks" name="remarks" type="text" maxlength="250"></div>
+      </div>
+      <div class="actions"><button class="btn" type="submit">Verify</button></div>
+    </form>
+  </section>
+</main>
+</body>
+</html>

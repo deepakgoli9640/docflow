@@ -253,6 +253,7 @@
               <div style="flex:0 0 auto"><button class="btn small" type="submit">Send payment link</button></div>
             </div>
           </form>
+          <p th:if="${myShift == null}" class="hint">Counter money needs your open cash shift: <a th:href="@{/shifts}">open a shift</a>.</p>
           <form th:action="@{/encounters/{n}/counter(n=${e.encounterNo})}" method="post">
             <input type="hidden" name="kind" th:value="${advance} ? 'ADVANCE' : 'PAYMENT'">
             <label>At the counter</label>

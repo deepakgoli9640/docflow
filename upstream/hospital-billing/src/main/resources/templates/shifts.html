@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head('Cash shift')}"></head>
+<body>
+<th:block th:replace="~{layout :: top('shifts')}"></th:block>
+<main>
+  <h1>Cash shift</h1>
+  <p class="sub">Every rupee taken or paid back at the counter belongs to the cashier's open shift. At the end of the
+    shift, count the drawer and declare what you have; the system's figure is shown only after you declare
+    (a blind close). A manager or finance then verifies the shift and records the bank deposit.</p>
+  <div class="grid half">
+    <section class="card" th:if="${mine == null}">
+      <h2>Open a shift</h2>
+      <form th:action="@{/shifts}" method="post">
+        <label for="counter">Counter</label>
+        <select id="counter" name="counter">
+          <option>Main billing counter</option><option>OPD counter 1</option><option>OPD counter 2</option>
+          <option>IPD / discharge counter</option><option>Emergency counter</option></select>
+        <label for="openingFloat">Opening float (cash in the drawer for change)</label>
+        <input id="openingFloat" name="openingFloat" type="number" step="0.01" min="0" value="2000.00">
+        <div class="actions"><button class="btn" type="submit">Open shift</button></div>
+      </form>
+    </section>
+    <section class="card" th:if="${mine != null}">
+      <h2>Your shift <span class="mono" th:text="${mine.shiftNo}">SFT</span> <span th:replace="~{layout :: status(${mine.status})}"></span></h2>
+      <p><span th:text="${mine.counter}">counter</span> · opened <b th:text="${@t.full(mine.openedAt)}">time</b>
+        · float <b th:text="${@t.inr(mine.openingFloat)}">0</b> · <b th:text="${mineReceipts.size()}">0</b> counter transactions</p>
+      <h2 style="margin-top:18px">Close: count the drawer</h2>
+      <form th:action="@{/shifts/{n}/close(n=${mine.shiftNo})}" method="post">
+        <table class="denoms">
+          <thead><tr><th>Note</th><th>Count</th></tr></thead>
+          <tbody>
+          <tr th:each="n, it : ${notes}">
+            <td th:text="'₹ ' + ${n}">500</td>
+            <td><input type="number" name="notes" min="0" step="1" value="0" th:id="'note' + ${n}" th:aria-label="'Notes of ' + ${n}"></td>
+          </tr>
+          <tr><td>Coins (amount)</td><td><input id="coins" type="number" name="coins" min="0" step="0.01" value="0" aria-label="Coins"></td></tr>
+          </tbody>
+        </table>
+        <div class="row">
+          <div><label for="card">Card total (terminal settlement slip)</label><input id="card" name="card" type="number" step="0.01" min="0" value="0"></div>
+          <div><label for="upi">UPI total (UPI app / QR report)</label><input id="upi" name="upi" type="number" step="0.01" min="0" value="0"></div>
+        </div>
+        <label for="remarks">Remarks (needed if your count is off by more than 100)</label>
+        <input id="remarks" name="remarks" type="text" maxlength="250">
+        <div class="actions"><button class="btn" type="submit">Close shift</button></div>
+      </form>
+    </section>
+    <section class="card">
+      <h2 th:text="${supervisor} ? 'Shifts' : 'Your shifts'">Shifts</h2>
+      <table>
+        <thead><tr><th>Shift</th><th>Cashier</th><th>Opened</th><th class="num">Variance</th><th>Status</th></tr></thead>
+        <tbody>
+        <tr th:if="${recent.isEmpty()}"><td colspan="5" class="muted">No shifts yet.</td></tr>
+        <tr th:each="s : ${recent}">
+          <td><a class="mono" th:href="@{/shifts/{n}(n=${s.shiftNo})}" th:text="${s.shiftNo}">SFT</a><div class="hint" th:text="${s.counter}"></div></td>
+          <td th:text="${s.cashier}">billing</td>
+          <td class="nowrap" th:text="${@t.full(s.openedAt)}">when</td>
+          <td class="num" th:classappend="${s.variance != null and s.variance.signum() != 0} ? 'owe'" th:text="${s.variance == null ? '-' : @t.inr(s.variance)}">0</td>
+          <td><span th:replace="~{layout :: status(${s.status})}"></span></td>
+        </tr>
+        </tbody>
+      </table>
+      <p th:if="${supervisor}" class="hint"><a th:href="@{/reports/day}">Day-end report</a></p>
+    </section>
+  </div>
+</main>
+</body>
+</html>
