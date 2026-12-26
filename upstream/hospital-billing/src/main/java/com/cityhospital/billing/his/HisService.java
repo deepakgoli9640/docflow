@@ -246,10 +246,10 @@ public class HisService {
     }
 
     private Invoice invoice(Encounter e, String type, String status, String by) {
-        List<Charge> lines = his.charges(e.id(), false);
-        if (lines.isEmpty()) {
+        if (his.charges(e.id(), false).isEmpty()) {
             throw new HisException("There are no charges to bill.");
         }
+        List<Model.BillLine> lines = billLines(e);
         BigDecimal held = account(e.id()).held();
         Instant now = clock.instant();
         String prefix = switch (type) {
@@ -274,7 +274,7 @@ public class HisService {
     }
 
     /** The payer/patient split of these charges, under the encounter's coverage (no coverage: the patient pays all). */
-    ClaimSplitter.Split splitFor(Encounter e, List<Charge> lines) {
+    ClaimSplitter.Split splitFor(Encounter e, List<Model.BillLine> lines) {
         List<ClaimSplitter.Line> in = lines.stream()
                 .map(c -> new ClaimSplitter.Line(c.category(), c.quantity(), c.unitRate(), c.amount())).toList();
         Coverage cov = his.coverage(e.id()).orElse(null);
@@ -291,10 +291,100 @@ public class HisService {
         return cap.min(cov.sumInsured());
     }
 
+    /** The bill as it stands: charges, the package (if any), GST and approved discounts. */
+    public List<Model.BillLine> billLines(Encounter e) {
+        Model.EncounterPackage ep = his.encounterPackage(e.id()).orElse(null);
+        Model.PackageDef pkg = ep == null ? null : his.packageDef(ep.packageCode()).orElseThrow();
+        List<Model.Discount> approved = his.discounts(e.id()).stream().filter(d -> "APPROVED".equals(d.status()))
+                .toList();
+        return BillComposer.compose(his.charges(e.id(), false), pkg, ep == null ? null : ep.price(),
+                ep == null ? null : LocalDate.ofInstant(ep.appliedAt(), properties.zone()), e.roomCategory(),
+                his.gstRates(), approved);
+    }
+
+    // ------------------------------------------------------------------ packages and discounts
+
+    /**
+     * Puts an admission on a fixed-price package. The price is for the patient's room category; what the package
+     * includes is absorbed, the rest is billed on top. Only before the final bill.
+     */
+    @Transactional
+    public Model.EncounterPackage applyPackage(String encounterNo, String packageCode, String by) {
+        Encounter e = lockOpen(encounterNo);
+        if (!e.isIp()) {
+            throw new HisException("Packages are for admissions.");
+        }
+        if (his.encounterPackage(e.id()).isPresent()) {
+            throw new HisException(e.encounterNo() + " is already on a package.");
+        }
+        Model.PackageDef pkg = his.packageDef(packageCode).filter(Model.PackageDef::active)
+                .orElseThrow(() -> new HisException("Unknown package " + packageCode));
+        BigDecimal price = his.packagePrice(pkg.code(), e.roomCategory())
+                .orElseThrow(() -> new HisException(pkg.name() + " has no price for a " + e.roomCategory() + " room."));
+        Model.EncounterPackage ep = new Model.EncounterPackage(e.id(), pkg.code(), price, by, clock.instant());
+        his.insert(ep);
+        return ep;
+    }
+
+    public static final Set<String> DISCOUNT_REASONS = Set.of("STAFF", "SENIOR_CITIZEN", "HARDSHIP", "MANAGEMENT",
+            "SERVICE_RECOVERY");
+    public static final Set<String> DISCOUNT_SCOPES = Set.of("BILL", "CONSULTATION", "LAB", "RADIOLOGY",
+            "CARDIOLOGY", "PHARMACY", "PROCEDURE", "OT", "NURSING");
+    /** Above this share of the bill a discount is refused outright, whoever would approve it. */
+    public static final BigDecimal MAX_DISCOUNT_PCT = new BigDecimal("50");
+
+    /** Maker: billing asks for a discount. Nothing changes on the bill until a manager approves it. */
+    @Transactional
+    public Model.Discount requestDiscount(String encounterNo, String scope, String kind, BigDecimal value,
+            String reasonType, String reason, String by) {
+        Encounter e = lockOpen(encounterNo);
+        if (his.coverage(e.id()).isPresent()) {
+            throw new HisException("This patient has a payer: its tariff is already negotiated, so no discount.");
+        }
+        if (!DISCOUNT_SCOPES.contains(scope) || !Set.of("PERCENT", "AMOUNT").contains(kind)
+                || !DISCOUNT_REASONS.contains(reasonType)) {
+            throw new HisException("Choose what to discount, how, and why.");
+        }
+        BigDecimal v = money(value);
+        if ("PERCENT".equals(kind) && v.compareTo(MAX_DISCOUNT_PCT) > 0) {
+            throw new HisException("A discount above " + MAX_DISCOUNT_PCT.toPlainString() + "% is not allowed.");
+        }
+        if (his.discounts(e.id()).stream().anyMatch(d -> "REQUESTED".equals(d.status()))) {
+            throw new HisException("A discount on " + e.encounterNo() + " is already waiting for approval.");
+        }
+        Model.Discount d = new Model.Discount(UUID.randomUUID(), e.id(), scope, kind, v, reasonType,
+                required(reason, "reason"), "REQUESTED", by, clock.instant(), null, null, null);
+        his.insert(d);
+        return d;
+    }
+
+    /** Checker: a manager approves or rejects. The person who asked can never approve their own request. */
+    @Transactional
+    public Model.Discount decideDiscount(UUID discountId, boolean approve, String remarks, String by) {
+        Model.Discount d = his.lockDiscount(discountId).orElseThrow(() -> new HisException("No such discount."));
+        Encounter e = his.lockEncounter(d.encounterId()).orElseThrow();
+        if (!"REQUESTED".equals(d.status())) {
+            throw new HisException("That discount was already " + d.status().toLowerCase() + ".");
+        }
+        if (d.requestedBy().equals(by)) {
+            throw new HisException("You asked for this discount, so someone else must approve it.");
+        }
+        if (!e.isOpen()) {
+            throw new HisException(e.encounterNo() + " is already billed; a discount now needs a credit note.");
+        }
+        if (!approve && (remarks == null || remarks.isBlank())) {
+            throw new HisException("Say why the discount is rejected.");
+        }
+        his.decideDiscount(d.id(), approve ? "APPROVED" : "REJECTED", by, remarks, clock.instant());
+        return his.lockDiscount(d.id()).orElseThrow();
+    }
+
     // ------------------------------------------------------------------ money
 
     public Account account(UUID encounterId) {
-        BigDecimal charges = his.chargesTotal(encounterId);
+        Encounter enc = his.encounter(encounterId).orElseThrow();
+        BigDecimal charges = his.bindingInvoice(encounterId).map(Invoice::gross)
+                .orElseGet(() -> BillComposer.total(billLines(enc)));
         BigDecimal payerShare = BigDecimal.ZERO;
         boolean estimated = false;
         java.util.Optional<Invoice> binding = his.bindingInvoice(encounterId);
@@ -326,6 +416,10 @@ public class HisService {
         Encounter e = lockOpen(encounterNo);
         if (his.coverage(e.id()).isPresent()) {
             throw new HisException(e.encounterNo() + " already has a payer.");
+        }
+        if (his.discounts(e.id()).stream().anyMatch(d -> !"REJECTED".equals(d.status()))) {
+            throw new HisException(e.encounterNo() + " has a hospital discount; a payer's negotiated tariff replaces it. "
+                    + "Ask a manager to reject the discount first.");
         }
         Payer payer = his.payer(payerCode).filter(Payer::active)
                 .orElseThrow(() -> new HisException("Choose an insurer or employer."));

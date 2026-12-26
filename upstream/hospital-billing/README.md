@@ -65,7 +65,16 @@ pages are read in one REPEATABLE READ snapshot so every figure on a page agrees.
 
 Sample payers (demo names): two insurers via TPAs and one employer.
 
-Still to come: packages, discounts with approval, roles, GST, and cashier shift closing with day-end reports.
+### Packages, discounts with approval, GST and staff roles
+
+| Feature | Rule |
+|---|---|
+| **Package** (admission → *Put this admission on a package*) | One price for a planned procedure, by room category (see **Tariff**). Included kinds of charge are shown at 0 ("In package"); the stay is included up to the package's days, pharmacy and consumables up to its limit. Implants, extra days and anything not listed are billed on top, each with its reason. |
+| **Discount** (maker-checker) | Billing *requests* it (on the bill or one category, % or amount, with a reason); a manager approves or rejects on **Approvals**. The requester can never approve their own request (checked in code and by a database constraint). Max 50%. Room rent, package price and GST are not discounted. No discount for a patient with a payer (its tariff is already negotiated). |
+| **GST** | Healthcare is exempt. Room rent above 5,000/day (not ICU) carries 5%; cosmetic procedures 18%. Shown on the bill as CGST + SGST halves. |
+| **Roles** | Sign in as `billing`, `insurance`, `manager` or `finance` (same password as the desk account) to see each desk: billing posts charges, bills and collects; insurance handles payers and pre-auth; manager approves discounts and refunds; finance settles claims. The desk account is the administrator. |
+
+Still to come: cashier shift closing and day-end reports.
 
 ## Run it (Windows)
 

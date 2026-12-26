@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head('Approvals')}"></head>
+<body>
+<th:block th:replace="~{layout :: top('approvals')}"></th:block>
+<main>
+  <h1>Approvals</h1>
+  <p class="tabs-note">Discounts asked for by the billing desk. Maker-checker: the person who asked cannot approve,
+    and nothing changes on the bill until a manager approves.</p>
+  <section class="card">
+    <table>
+      <thead><tr><th>Asked</th><th>Patient / visit</th><th>Discount</th><th>Reason</th><th class="num">Bill so far</th><th>Decision</th></tr></thead>
+      <tbody>
+      <tr th:if="${pending.isEmpty()}"><td colspan="6" class="muted">Nothing waiting for approval.</td></tr>
+      <tr th:each="d : ${pending}" th:with="enc=${encounters[d.encounterId]}">
+        <td class="nowrap"><span th:text="${@t.full(d.requestedAt)}">when</span><div class="hint" th:text="'by ' + ${d.requestedBy}">by</div></td>
+        <td><span th:text="${patients[enc.patientId].name}">patient</span>
+          <div><a class="mono" th:href="@{/encounters/{n}(n=${enc.encounterNo})}" th:text="${enc.encounterNo}">IP</a></div></td>
+        <td th:text="${d.kind == 'PERCENT' ? #numbers.formatDecimal(d.value, 1, 0) + '%' : @t.inr(d.value) + ' INR'} + ' on ' + ${d.scope == 'BILL' ? 'the bill' : #strings.toLowerCase(d.scope)}">10%</td>
+        <td><span th:text="${#strings.replace(d.reasonType, '_', ' ')}">STAFF</span><div class="hint" th:text="${d.reason}">reason</div></td>
+        <td class="num" th:text="${@t.inr(billed[d.encounterId])}">0</td>
+        <td><form th:action="@{/discounts/{id}/decision(id=${d.id})}" method="post">
+          <input type="text" name="remarks" placeholder="Remarks (needed to reject)" maxlength="200" aria-label="Remarks">
+          <div class="actions">
+            <button class="btn small" name="approve" value="true" type="submit">Approve</button>
+            <button class="btn secondary small" name="approve" value="false" type="submit">Reject</button>
+          </div></form></td>
+      </tr>
+      </tbody>
+    </table>
+  </section>
+</main>
+</body>
+</html>

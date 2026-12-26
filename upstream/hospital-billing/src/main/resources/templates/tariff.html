@@ -25,6 +25,26 @@
       </tbody>
     </table>
   </section>
+  <section class="card" style="margin-top:18px">
+    <h2>Packages</h2>
+    <p class="tabs-note">One price for a planned procedure, by room category. Included: the listed kinds of charge,
+      the stay up to the days shown, pharmacy and consumables up to the limit. Implants and anything else are billed on top.</p>
+    <table>
+      <thead><tr><th>Package</th><th>Includes</th><th class="num">Days</th><th class="num">Pharmacy limit</th>
+        <th class="num">General</th><th class="num">Semi-private</th><th class="num">Private</th><th class="num">Deluxe</th></tr></thead>
+      <tbody>
+      <tr th:each="k : ${packages}" th:with="r=${packageRates[k.code]}">
+        <td><b th:text="${k.name}">pkg</b><div class="hint mono" th:text="${k.code}">code</div></td>
+        <td class="hint" th:text="${#strings.toLowerCase(#strings.listJoin(k.includes, ', '))}">includes</td>
+        <td class="num" th:text="${k.stayDays}">3</td>
+        <td class="num" th:text="${@t.inr(k.pharmacyCap)}">0</td>
+        <td class="num" th:each="room : ${ {'GENERAL','SEMI_PRIVATE','PRIVATE','DELUXE'} }" th:text="${r[room] != null ? @t.inr(r[room]) : '-'}">0</td>
+      </tr>
+      </tbody>
+    </table>
+    <p class="hint">GST: healthcare services are exempt. Room rent above 5,000 a day (not ICU) carries 5% GST, and
+      cosmetic procedures 18%, shown on the bill as CGST + SGST halves.</p>
+  </section>
 </main>
 </body>
 </html>

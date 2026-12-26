@@ -196,6 +196,19 @@ public class HisController {
         model.addAttribute("preauths", his.preauths(e.id()));
         model.addAttribute("approved", his.approvedTotal(e.id()));
         model.addAttribute("claim", his.claimOf(e.id()).orElse(null));
+        var ep = his.encounterPackage(e.id()).orElse(null);
+        model.addAttribute("pkg", ep);
+        model.addAttribute("pkgDef", ep == null ? null : his.packageDef(ep.packageCode()).orElse(null));
+        var rates = his.packageRates();
+        model.addAttribute("packages", his.packages().stream()
+                .filter(p -> rates.getOrDefault(p.code(), Map.of()).containsKey(e.roomCategory())).toList());
+        model.addAttribute("packageRates", rates);
+        model.addAttribute("discounts", his.discounts(e.id()));
+        model.addAttribute("discountScopes", new java.util.TreeSet<>(HisService.DISCOUNT_SCOPES));
+        model.addAttribute("discountReasons", new java.util.TreeSet<>(HisService.DISCOUNT_REASONS));
+        // what the bill adds to the plain charges: package, in-package lines, GST, discounts
+        model.addAttribute("adjustments", e.isOpen() ? service.billLines(e).stream()
+                .filter(l -> l.chargeId() == null || l.remark() != null).toList() : List.of());
         return "encounter";
     }
 
@@ -228,6 +241,57 @@ public class HisController {
             var p = service.decidePreauth(pa, decision, approved, tpaReference, remarks, user.getName());
             return p.preauthNo() + ": " + p.status() + (p.approvedAmount() == null ? "" : " for " + p.approvedAmount() + " INR");
         });
+    }
+
+    @PostMapping("/encounters/{no}/package")
+    String applyPackage(@PathVariable String no, @RequestParam String packageCode, Principal user,
+            RedirectAttributes flash) {
+        return act(no, flash, () -> {
+            var p = service.applyPackage(no, packageCode, user.getName());
+            return "Package applied at " + p.price() + " INR. Charges it includes are absorbed; the rest is billed on top.";
+        });
+    }
+
+    @PostMapping("/encounters/{no}/discounts")
+    String requestDiscount(@PathVariable String no, @RequestParam String scope, @RequestParam String kind,
+            @RequestParam BigDecimal value, @RequestParam String reasonType, @RequestParam String reason,
+            Principal user, RedirectAttributes flash) {
+        return act(no, flash, () -> {
+            service.requestDiscount(no, scope, kind, value, reasonType, reason, user.getName());
+            return "Discount requested. It applies once a manager approves it.";
+        });
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    @GetMapping("/approvals")
+    String approvals(Model model) {
+        var pending = his.pendingDiscounts();
+        Map<java.util.UUID, Encounter> encounters = new java.util.HashMap<>();
+        Map<java.util.UUID, BigDecimal> billed = new java.util.HashMap<>();
+        for (var d : pending) {
+            Encounter e = his.encounter(d.encounterId()).orElseThrow();
+            encounters.put(e.id(), e);
+            billed.put(e.id(), service.account(e.id()).charges());
+        }
+        model.addAttribute("pending", pending);
+        model.addAttribute("encounters", encounters);
+        model.addAttribute("billed", billed);
+        model.addAttribute("patients", encounters.values().stream().map(Encounter::patientId).distinct()
+                .collect(Collectors.toMap(id -> id, id -> his.patient(id).orElseThrow())));
+        return "approvals";
+    }
+
+    @PostMapping("/discounts/{id}/decision")
+    String decideDiscount(@PathVariable java.util.UUID id, @RequestParam boolean approve,
+            @RequestParam(required = false) String remarks, @RequestParam(required = false) String back,
+            Principal user, RedirectAttributes flash) {
+        try {
+            var d = service.decideDiscount(id, approve, remarks, user.getName());
+            flash.addFlashAttribute("msg", "Discount " + d.status().toLowerCase() + ".");
+        } catch (BillingException ex) {
+            flash.addFlashAttribute("err", ex.getMessage());
+        }
+        return back != null && back.startsWith("/encounters/") ? "redirect:" + back : "redirect:/approvals";
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -390,6 +454,8 @@ public class HisController {
     String tariff(Model model) {
         model.addAttribute("services", his.services());
         model.addAttribute("rates", his.tariffs().stream().collect(Collectors.groupingBy(t -> t.serviceCode())));
+        model.addAttribute("packages", his.packages());
+        model.addAttribute("packageRates", his.packageRates());
         return "tariff";
     }
 
