@@ -305,6 +305,106 @@ class HisFlowIT {
         assertThat(a.charges()).isEqualByComparingTo("15500.00");
     }
 
+    // ------------------------------------------------------------------ insurance and corporate
+
+    @Test
+    void insuredInpatientIsSplitBetweenInsurerAndPatientAndTheClaimIsSettled() {
+        Patient p = his.register(patient("Farah Sheikh", "+919811110010"));
+        Encounter ip = his.admit(p.uhid(), "General Surgery", "Dr. Arjun Rao", "PRIVATE", "P-301", "desk");
+        assertThat(his.account(ip.id()).charges()).isEqualByComparingTo("7000.00"); // 200 + 300 + 5500 + 1000 at cash rates
+
+        his.attachCoverage(ip.encounterNo(), "SUNSHIELD", "SS-POL-7781", "MEM-001", new BigDecimal("300000"),
+                BigDecimal.TEN, new BigDecimal("3500"), "insurance-desk");
+        // Re-priced to the insurer's agreed tariff: private room 5,000 (not 5,500); others fall back to cash rates.
+        assertThat(his.account(ip.id()).charges()).isEqualByComparingTo("6500.00");
+        assertThat(repo.encounter(ip.id()).orElseThrow().ratePlan()).isEqualTo("INSURANCE");
+
+        var pa = his.requestPreauth(ip.encounterNo(), new BigDecimal("50000"), "Acute appendicitis - laparoscopic", "desk");
+        assertThat(pa.kind()).isEqualTo("INITIAL");
+        assertThatThrownBy(() -> his.requestPreauth(ip.encounterNo(), new BigDecimal("1000"), "x", "desk"))
+                .hasMessageContaining("already with the TPA");
+        assertThatThrownBy(() -> his.decidePreauth(pa.preauthNo(), "APPROVED", new BigDecimal("60000"), "R1", null, "desk"))
+                .hasMessageContaining("cannot approve more");
+        his.decidePreauth(pa.preauthNo(), "APPROVED", new BigDecimal("40000"), "MLK-APR-5531", null, "insurance-desk");
+        assertThat(his.account(ip.id()).payerShareEstimated()).isTrue();
+
+        his.collectAtCounter(ip.encounterNo(), "ADVANCE", "CASH", new BigDecimal("5000.00"), null, "desk");
+        his.postCharge(ip.encounterNo(), "OT-MINOR", BigDecimal.ONE, null, null, null, "ot");
+        his.postCharge(ip.encounterNo(), "PHARMACY", BigDecimal.ONE, new BigDecimal("4000"), null, null, "pharmacy");
+        his.postCharge(ip.encounterNo(), "LAB-CBC", BigDecimal.ONE, null, null, null, "lab");
+        his.postCharge(ip.encounterNo(), "CONSUMABLES", BigDecimal.ONE, new BigDecimal("1200"), "OT kit", null, "ot");
+        his.postCharge(ip.encounterNo(), "VISIT-IP", new BigDecimal("2"), null, null, null, "nurse");
+
+        Invoice fin = his.discharge(ip.encounterNo(), "desk");
+        assertThat(fin.gross()).isEqualByComparingTo("27550.00");
+        assertThat(fin.payerCode()).isEqualTo("SUNSHIELD");
+        assertThat(fin.nonPayable()).isEqualByComparingTo("1700.00");
+        assertThat(fin.proportionateCut()).isEqualByComparingTo("6450.00");
+        assertThat(fin.copayAmount()).isEqualByComparingTo("1940.00");
+        assertThat(fin.payerAmount()).isEqualByComparingTo("17460.00");
+        assertThat(fin.patientAmount()).isEqualByComparingTo("10090.00");
+        assertThat(fin.netPayable()).isEqualByComparingTo("5090.00");
+        assertThat(repo.lines(fin.id())).anySatisfy(l -> assertThat(l.remark()).startsWith("Proportionate deduction"));
+
+        var claim = repo.claimOf(ip.id()).orElseThrow();
+        assertThat(claim.claimNo()).startsWith("CLM-2026-");
+        assertThat(claim.claimAmount()).isEqualByComparingTo("17460.00");
+        assertThat(claim.dueAt()).isEqualTo(claim.submittedAt().plus(Duration.ofDays(30)));
+
+        his.collectAtCounter(ip.encounterNo(), "PAYMENT", "CASH", new BigDecimal("5090.00"), null, "desk");
+        assertThat(repo.encounter(ip.id()).orElseThrow().status()).isEqualTo("SETTLED");
+
+        // Six weeks later the insurer pays 15,000, deducts 1,746 TDS and disallows 714 (a non-medical item).
+        clock.advance(Duration.ofDays(42));
+        assertThat(repo.ageing(clock.instant())).anySatisfy(a -> {
+            assertThat(a.payerCode()).isEqualTo("SUNSHIELD");
+            assertThat(a.overdue30()).isGreaterThanOrEqualTo(new BigDecimal("17460.00"));
+        });
+        assertThatThrownBy(() -> his.settleClaim(claim.claimNo(), new BigDecimal("15000"), new BigDecimal("1746"),
+                "UTR1", null, null, "finance")).hasMessageContaining("714.00 INR was disallowed");
+        var settled = his.settleClaim(claim.claimNo(), new BigDecimal("15000"), new BigDecimal("1746"),
+                "SBIN0026123456", "BILL_PATIENT", "Attendant food charges not payable", "finance");
+        assertThat(settled.status()).isEqualTo("PARTLY_SETTLED");
+        assertThat(settled.disallowedAmount()).isEqualByComparingTo("714.00");
+
+        // The disallowance billed to the patient reopens the account.
+        assertThat(his.account(ip.id()).balance()).isEqualByComparingTo("714.00");
+        assertThat(repo.invoice(fin.id()).orElseThrow().status()).isEqualTo("UNPAID");
+        his.collectAtCounter(ip.encounterNo(), "PAYMENT", "UPI", new BigDecimal("714.00"), "UPI-REF-99", "desk");
+        assertThat(repo.encounter(ip.id()).orElseThrow().status()).isEqualTo("SETTLED");
+    }
+
+    @Test
+    void corporateOutpatientNeedsNoPreAuthAndPaysWithinItsCreditLimit() {
+        Patient p = his.register(patient("Vikram Shah", "+919811110011"));
+        Encounter op = his.openOpVisit(p.uhid(), "CONS-GM", "Dr. Meera Iyer", "desk");
+        his.attachCoverage(op.encounterNo(), "ORBITSOFT", "HR/2026/0457", "EMP-2231", new BigDecimal("10000"),
+                null, null, "desk");
+        assertThatThrownBy(() -> his.requestPreauth(op.encounterNo(), new BigDecimal("1000"), "x", "desk"))
+                .hasMessageContaining("no pre-authorisation is needed");
+        his.postCharge(op.encounterNo(), "LAB-HBA1C", BigDecimal.ONE, null, null, null, "lab");
+
+        Invoice bill = his.opBill(op.encounterNo(), "desk");
+        // corporate rates: consultation 720, HbA1c 540; registration 200 is not payable by the employer
+        assertThat(bill.gross()).isEqualByComparingTo("1460.00");
+        assertThat(bill.payerAmount()).isEqualByComparingTo("1260.00");
+        assertThat(bill.netPayable()).isEqualByComparingTo("200.00");
+        assertThat(repo.claimOf(op.id()).orElseThrow().claimAmount()).isEqualByComparingTo("1260.00");
+    }
+
+    @Test
+    void insuredPatientWithoutApprovalPaysEverything() {
+        Patient p = his.register(patient("Gopal Nair", "+919811110012"));
+        Encounter ip = his.admit(p.uhid(), "Cardiology", "Dr. Arjun Rao", "GENERAL", "G-7", "desk");
+        his.attachCoverage(ip.encounterNo(), "NAVRAKSHA", "NV-1", "M-1", new BigDecimal("200000"), null, null, "desk");
+        var pa = his.requestPreauth(ip.encounterNo(), new BigDecimal("20000"), "Chest pain evaluation", "desk");
+        his.decidePreauth(pa.preauthNo(), "DENIED", null, null, "Not covered in the first 30 days of the policy", "desk");
+        Invoice fin = his.discharge(ip.encounterNo(), "desk");
+        assertThat(fin.payerAmount()).isEqualByComparingTo("0");
+        assertThat(fin.patientAmount()).isEqualByComparingTo(fin.gross());
+        assertThat(repo.claimOf(ip.id())).isEmpty();
+    }
+
     // ------------------------------------------------------------------ pages
 
     @Test
@@ -316,7 +416,7 @@ class HisFlowIT {
         Invoice interim = his.interimBill(ip.encounterNo(), "desk");
         for (String page : List.of("/patients", "/patients?q=Page", "/patients/" + p.uhid(), "/inpatients",
                 "/encounters/" + ip.encounterNo(), "/invoices/" + interim.invoiceNo(), "/receipts/" + r.receiptNo(),
-                "/tariff")) {
+                "/tariff", "/claims", "/claims?status=SUBMITTED")) {
             mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(page))
                     .andExpect(status().isOk());
         }

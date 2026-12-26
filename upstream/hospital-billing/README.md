@@ -53,8 +53,19 @@ and the receipt commit together or not at all. Receipts are unique per link and 
 reporting the same payment still give one receipt. Each admission is row-locked while its charges or money change, and
 pages are read in one REPEATABLE READ snapshot so every figure on a page agrees.
 
-Still to come: insurance/TPA (pre-authorisation, bill split between insurer and patient), packages, discounts with
-approval, roles, GST, and cashier shift closing with day-end reports.
+### Insurance (cashless through a TPA) and corporate credit
+
+| Step | In the app | Rule |
+|---|---|---|
+| Attach payer | admission → *Payer* → *Attach insurance / corporate* | Policy no., member id, sum insured, co-pay %, room-rent limit. The admission moves to the payer's **negotiated tariff** and charges already posted are re-priced. |
+| Pre-authorisation | *Send to TPA*, then *Record TPA answer* | The hospital asks the TPA to guarantee an amount; the TPA approves (possibly less), queries or denies. One request open at a time. Later requests are **enhancements**. Corporates need none: their credit limit applies. |
+| Final bill split | discharge | `ClaimSplitter`: **non-payables** (registration, admission file, consumables) → patient; room above the **limit** → the room is paid at the limit and charges that scale with the room (nursing, doctor visits, procedures, OT) are cut in the **same proportion** (pharmacy and diagnostics are not); **co-pay** %; then the payer pays at most what was **approved** (or the credit limit). Patient advance is deducted from the patient's share only. |
+| Claim | **Claims** | Raised at discharge for the payer's share, due after the payer's credit days. **Ageing** report: outstanding per payer, not due / overdue 30 / 60 / more. |
+| Settlement | *Record settlement* | Amount received (UTR), **TDS** deducted (tax, recoverable, not a loss), **disallowance** either written off or **billed to the patient**, which reopens the patient's bill. |
+
+Sample payers (demo names): two insurers via TPAs and one employer.
+
+Still to come: packages, discounts with approval, roles, GST, and cashier shift closing with day-end reports.
 
 ## Run it (Windows)
 

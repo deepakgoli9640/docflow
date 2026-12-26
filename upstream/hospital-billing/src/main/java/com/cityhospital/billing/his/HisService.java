@@ -9,6 +9,10 @@ import com.cityhospital.billing.bill.Refund;
 import com.cityhospital.billing.config.BillingProperties;
 import com.cityhospital.billing.his.Model.Account;
 import com.cityhospital.billing.his.Model.Charge;
+import com.cityhospital.billing.his.Model.Claim;
+import com.cityhospital.billing.his.Model.Coverage;
+import com.cityhospital.billing.his.Model.Payer;
+import com.cityhospital.billing.his.Model.Preauth;
 import com.cityhospital.billing.his.Model.Encounter;
 import com.cityhospital.billing.his.Model.Invoice;
 import com.cityhospital.billing.his.Model.Patient;
@@ -246,7 +250,6 @@ public class HisService {
         if (lines.isEmpty()) {
             throw new HisException("There are no charges to bill.");
         }
-        BigDecimal gross = lines.stream().map(Charge::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal held = account(e.id()).held();
         Instant now = clock.instant();
         String prefix = switch (type) {
@@ -254,18 +257,185 @@ public class HisService {
             case "INTERIM" -> "INT";
             default -> "FIN";
         };
-        Invoice inv = new Invoice(UUID.randomUUID(), number(prefix, "invoice_seq"), e.id(), type, gross, held,
-                gross.subtract(held), status, by, now);
-        his.insert(inv, lines);
+        ClaimSplitter.Split split = splitFor(e, lines);
+        Coverage cov = his.coverage(e.id()).orElse(null);
+        Invoice inv = new Invoice(UUID.randomUUID(), number(prefix, "invoice_seq"), e.id(), type, split.gross(), held,
+                split.patientAmount().subtract(held), status, by, now, cov == null ? null : cov.payerCode(),
+                split.nonPayable(), split.proportionateCut(), split.copay(), split.overLimit(), split.payerAmount(),
+                split.patientAmount());
+        his.insert(inv, lines, cov == null ? null : split.lines());
+        if (cov != null && !"INTERIM".equals(type) && split.payerAmount().signum() > 0) {
+            Payer payer = his.payer(cov.payerCode()).orElseThrow();
+            his.insert(new Claim(UUID.randomUUID(), number("CLM", "claim_seq"), e.id(), inv.id(), payer.code(),
+                    split.payerAmount(), "SUBMITTED", null, null, null, null, null, null, now,
+                    now.plus(java.time.Duration.ofDays(payer.creditDays())), null, null));
+        }
         return inv;
+    }
+
+    /** The payer/patient split of these charges, under the encounter's coverage (no coverage: the patient pays all). */
+    ClaimSplitter.Split splitFor(Encounter e, List<Charge> lines) {
+        List<ClaimSplitter.Line> in = lines.stream()
+                .map(c -> new ClaimSplitter.Line(c.category(), c.quantity(), c.unitRate(), c.amount())).toList();
+        Coverage cov = his.coverage(e.id()).orElse(null);
+        if (cov == null) {
+            return ClaimSplitter.split(in, null, BigDecimal.ZERO, BigDecimal.ZERO);
+        }
+        return ClaimSplitter.split(in, cov.roomRentLimit(), cov.copayPct(), payerCap(e, cov));
+    }
+
+    /** The most the payer pays: an insurer what its TPA approved, an employer its credit limit; never above the cover. */
+    private BigDecimal payerCap(Encounter e, Coverage cov) {
+        Payer payer = his.payer(cov.payerCode()).orElseThrow();
+        BigDecimal cap = payer.isInsurer() ? his.approvedTotal(e.id()) : cov.sumInsured();
+        return cap.min(cov.sumInsured());
     }
 
     // ------------------------------------------------------------------ money
 
     public Account account(UUID encounterId) {
-        return new Account(his.chargesTotal(encounterId), his.receiptsTotal(encounterId, "ADVANCE"),
+        BigDecimal charges = his.chargesTotal(encounterId);
+        BigDecimal payerShare = BigDecimal.ZERO;
+        boolean estimated = false;
+        java.util.Optional<Invoice> binding = his.bindingInvoice(encounterId);
+        if (binding.isPresent()) {
+            BigDecimal recovered = his.claimOf(encounterId).map(Claim::recoveredFromPatient).orElse(BigDecimal.ZERO);
+            payerShare = binding.get().payerAmount().subtract(recovered);
+        } else {
+            java.util.Optional<Coverage> cov = his.coverage(encounterId);
+            if (cov.isPresent()) {
+                Encounter e = his.encounter(encounterId).orElseThrow();
+                payerShare = payerCap(e, cov.get()).min(charges);
+                estimated = true;
+            }
+        }
+        return new Account(charges, his.receiptsTotal(encounterId, "ADVANCE"),
                 his.receiptsTotal(encounterId, "PAYMENT"), his.receiptsTotal(encounterId, "REFUND"),
-                his.pendingOnline(encounterId));
+                his.pendingOnline(encounterId), payerShare, estimated);
+    }
+
+    // ------------------------------------------------------------------ insurance / corporate (cashless)
+
+    /**
+     * Records the policy or employer letter. The encounter moves to the payer's negotiated tariff and the charges
+     * posted so far are re-priced (every charge on one bill must be at one tariff).
+     */
+    @Transactional
+    public Coverage attachCoverage(String encounterNo, String payerCode, String policyNo, String memberId,
+            BigDecimal sumInsured, BigDecimal copayPct, BigDecimal roomRentLimit, String by) {
+        Encounter e = lockOpen(encounterNo);
+        if (his.coverage(e.id()).isPresent()) {
+            throw new HisException(e.encounterNo() + " already has a payer.");
+        }
+        Payer payer = his.payer(payerCode).filter(Payer::active)
+                .orElseThrow(() -> new HisException("Choose an insurer or employer."));
+        BigDecimal copay = copayPct == null ? BigDecimal.ZERO : copayPct;
+        if (copay.signum() < 0 || copay.compareTo(BigDecimal.valueOf(100)) > 0) {
+            throw new HisException("Co-pay is a percentage from 0 to 100.");
+        }
+        if (roomRentLimit != null && roomRentLimit.signum() <= 0) {
+            throw new HisException("Leave the room-rent limit empty for no limit.");
+        }
+        Instant now = clock.instant();
+        Coverage c = new Coverage(e.id(), payer.code(), required(policyNo, payer.isInsurer() ? "policy number"
+                : "employer authorisation letter number"), required(memberId, payer.isInsurer() ? "member id"
+                : "employee id"), amount(sumInsured), copay.setScale(2, RoundingMode.HALF_UP),
+                roomRentLimit == null ? null : amount(roomRentLimit), by, now);
+        his.insert(c);
+        his.ratePlan(e.id(), payer.ratePlan(), now);
+        Encounter repriced = his.encounter(e.id()).orElseThrow();
+        for (Charge ch : his.charges(e.id(), false)) {
+            ServiceItem s = his.service(ch.serviceCode()).orElseThrow();
+            if (!s.variablePrice()) {
+                BigDecimal rate = rate(repriced, s);
+                his.reprice(ch.id(), rate, rate.multiply(ch.quantity()).setScale(2, RoundingMode.HALF_UP));
+            }
+        }
+        return c;
+    }
+
+    /** Asks the TPA to guarantee an amount (the first time) or more (an enhancement, when the stay costs more). */
+    @Transactional
+    public Preauth requestPreauth(String encounterNo, BigDecimal amount, String diagnosis, String by) {
+        Encounter e = lockOpen(encounterNo);
+        Coverage cov = his.coverage(e.id()).orElseThrow(() -> new HisException("Attach the insurance policy first."));
+        if (!his.payer(cov.payerCode()).orElseThrow().isInsurer()) {
+            throw new HisException("An employer pays within its credit limit; no pre-authorisation is needed.");
+        }
+        List<Preauth> earlier = his.preauths(e.id());
+        if (earlier.stream().anyMatch(Preauth::isOpen)) {
+            throw new HisException("A request is already with the TPA. Record its answer first.");
+        }
+        boolean approvedBefore = earlier.stream().anyMatch(p -> "APPROVED".equals(p.status()));
+        Preauth p = new Preauth(UUID.randomUUID(), number("PA", "preauth_seq"), e.id(),
+                approvedBefore ? "ENHANCEMENT" : "INITIAL", amount(amount), required(diagnosis, "diagnosis"),
+                "REQUESTED", null, null, null, by, clock.instant(), null, null);
+        his.insert(p);
+        return p;
+    }
+
+    /** Records the TPA's answer (from its portal or email). It may approve less than asked, query, or deny. */
+    @Transactional
+    public Preauth decidePreauth(String preauthNo, String decision, BigDecimal approved, String tpaReference,
+            String remarks, String by) {
+        Preauth p = his.preauthByNo(preauthNo).orElseThrow(() -> new HisException("No pre-authorisation " + preauthNo));
+        his.lockEncounter(p.encounterId());
+        if (!p.isOpen()) {
+            throw new HisException(preauthNo + " is already " + p.status() + ".");
+        }
+        BigDecimal ok = null;
+        switch (decision) {
+            case "APPROVED" -> {
+                ok = amount(approved);
+                if (ok.compareTo(p.requestedAmount()) > 0) {
+                    throw new HisException("The TPA cannot approve more than was asked (" + p.requestedAmount() + ").");
+                }
+                required(tpaReference, "TPA approval reference");
+            }
+            case "QUERY", "DENIED" -> required(remarks, "TPA's remarks");
+            default -> throw new HisException("Unknown decision " + decision);
+        }
+        his.decide(p.id(), decision, ok, blankToNull(tpaReference), blankToNull(remarks), by, clock.instant());
+        return his.preauthByNo(preauthNo).orElseThrow();
+    }
+
+    /**
+     * Records what the payer paid against a claim. The payer may deduct TDS (tax, claimed back by the hospital
+     * from the tax department, so not a loss) and disallow items; a disallowance is written off or billed to the
+     * patient, which reopens the patient's account.
+     */
+    @Transactional
+    public Claim settleClaim(String claimNo, BigDecimal settled, BigDecimal tds, String utr, String action,
+            String remarks, String by) {
+        Claim c = his.claimByNo(claimNo).orElseThrow(() -> new HisException("No claim " + claimNo));
+        his.lockEncounter(c.encounterId());
+        c = his.lockClaim(c.id()).orElseThrow();
+        if (!"SUBMITTED".equals(c.status())) {
+            throw new HisException(claimNo + " is already " + c.status() + ".");
+        }
+        BigDecimal paid = money(settled);
+        BigDecimal tax = money(tds);
+        BigDecimal disallowed = c.claimAmount().subtract(paid).subtract(tax);
+        if (disallowed.signum() < 0) {
+            throw new HisException("Settled + TDS is more than the claim (" + c.claimAmount() + ").");
+        }
+        if (paid.signum() > 0) {
+            required(utr, "bank transfer reference (UTR)");
+        }
+        String act = null;
+        if (disallowed.signum() > 0) {
+            if (!"WRITE_OFF".equals(action) && !"BILL_PATIENT".equals(action)) {
+                throw new HisException(disallowed + " INR was disallowed: write it off or bill the patient.");
+            }
+            act = action;
+            required(remarks, "reason the payer gave for the disallowance");
+        }
+        String status = disallowed.signum() == 0 ? "SETTLED"
+                : paid.add(tax).signum() == 0 ? "REJECTED" : "PARTLY_SETTLED";
+        his.settleClaim(c.id(), status, paid, tax, disallowed, act, blankToNull(utr), blankToNull(remarks), by,
+                clock.instant());
+        settle(c.encounterId());
+        return his.claimByNo(claimNo).orElseThrow();
     }
 
     /**
@@ -480,14 +650,29 @@ public class HisService {
         if (s.variablePrice()) {
             rate = amount(enteredAmount).divide(qty, 2, RoundingMode.HALF_UP);
         } else {
-            rate = his.rate(code, e.ratePlan(), e.roomCategory())
-                    .or(() -> his.rate(code, "CASH", e.roomCategory()))
-                    .orElseThrow(() -> new HisException("No tariff for " + s.name()
-                            + (e.roomCategory() == null ? "" : " in " + e.roomCategory())));
+            rate = rate(e, s);
         }
         BigDecimal total = s.variablePrice() ? amount(enteredAmount) : rate.multiply(qty).setScale(2, RoundingMode.HALF_UP);
         String description = s.name() + (note == null || note.isBlank() ? "" : " - " + note.trim());
         return his.insertCharge(e.id(), code, description, qty, rate, total, date, source, by, now);
+    }
+
+    /** The rate on the encounter's tariff, falling back to the hospital's standard (cash) rate. */
+    private BigDecimal rate(Encounter e, ServiceItem s) {
+        return his.rate(s.code(), e.ratePlan(), e.roomCategory())
+                .or(() -> his.rate(s.code(), "CASH", e.roomCategory()))
+                .orElseThrow(() -> new HisException("No tariff for " + s.name()
+                        + (e.roomCategory() == null ? "" : " in " + e.roomCategory())));
+    }
+
+    private static BigDecimal money(BigDecimal a) {
+        if (a == null) {
+            return BigDecimal.ZERO.setScale(2);
+        }
+        if (a.signum() < 0 || a.scale() > 2) {
+            throw new HisException("Amounts are zero or more, with at most 2 decimals.");
+        }
+        return a.setScale(2, RoundingMode.UNNECESSARY);
     }
 
     private Receipt receipt(Encounter e, UUID invoiceId, String kind, String mode, BigDecimal amount, UUID billId,

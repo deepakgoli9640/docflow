@@ -21,6 +21,8 @@
   <div class="kpis">
     <div class="kpi"><span>Charges</span><b th:text="${@t.inr(account.charges)}">0</b></div>
     <div class="kpi" th:if="${e.isIp()}"><span>Advance received</span><b th:text="${@t.inr(account.advances)}">0</b></div>
+    <div class="kpi" th:if="${coverage != null}"><span th:text="${account.payerShareEstimated} ? 'Payer share (approved so far)' : 'Payer share'">Payer</span>
+      <b th:text="${@t.inr(account.payerShare)}">0</b></div>
     <div class="kpi"><span>Payments</span><b th:text="${@t.inr(account.payments)}">0</b></div>
     <div class="kpi"><span>Refunded</span><b th:text="${@t.inr(account.refunds)}">0</b></div>
     <div class="kpi" th:classappend="${bal.signum() > 0} ? 'owe' : (${bal.signum() < 0} ? 'back' : 'even')">
@@ -77,7 +79,84 @@
     </section>
 
     <section class="card">
-      <h2>Bill and settle</h2>
+      <h2>Payer</h2>
+      <th:block th:if="${coverage == null}">
+        <p class="tabs-note">Self-pay (cash tariff). For a cashless insurance or corporate patient, attach the policy or
+          employer letter: charges move to the payer's agreed tariff.</p>
+        <details class="more" th:if="${open}"><summary>Attach insurance / corporate</summary>
+          <form th:action="@{/encounters/{n}/coverage(n=${e.encounterNo})}" method="post">
+            <label for="payerCode">Payer</label>
+            <select id="payerCode" name="payerCode">
+              <option th:each="py : ${payers}" th:value="${py.code}"
+                      th:text="${py.name} + (${py.tpa} ? ' · via ' + ${py.tpa} : ' · corporate credit')">payer</option>
+            </select>
+            <div class="row">
+              <div><label for="policyNo">Policy / letter no.</label><input id="policyNo" name="policyNo" type="text" required maxlength="40"></div>
+              <div><label for="memberId">Member / employee id</label><input id="memberId" name="memberId" type="text" required maxlength="40"></div>
+            </div>
+            <div class="row">
+              <div><label for="sumInsured">Sum insured / credit limit</label><input id="sumInsured" name="sumInsured" type="number" step="0.01" min="1" value="500000" required></div>
+              <div><label for="copayPct">Co-pay %</label><input id="copayPct" name="copayPct" type="number" step="0.01" min="0" max="100" value="0"></div>
+              <div><label for="roomRentLimit">Room limit / day</label><input id="roomRentLimit" name="roomRentLimit" type="number" step="0.01" min="1" placeholder="no limit"></div>
+            </div>
+            <div class="actions"><button class="btn small" type="submit">Attach payer</button></div>
+          </form>
+        </details>
+      </th:block>
+      <th:block th:if="${coverage != null}">
+        <dl class="fields">
+          <dt>Payer</dt><dd><b th:text="${payer.name}">payer</b><span class="hint" th:if="${payer.tpa}" th:text="' · TPA: ' + ${payer.tpa}"></span></dd>
+          <dt th:text="${payer.isInsurer()} ? 'Policy / member' : 'Letter / employee'">Policy</dt>
+          <dd class="mono" th:text="${coverage.policyNo} + ' / ' + ${coverage.memberId}">policy</dd>
+          <dt th:text="${payer.isInsurer()} ? 'Sum insured' : 'Credit limit'">Sum insured</dt><dd th:text="${@t.inr(coverage.sumInsured)}">0</dd>
+          <dt>Co-pay</dt><dd th:text="${@t.qty(coverage.copayPct)} + '%'">0%</dd>
+          <dt>Room-rent limit</dt><dd th:text="${coverage.roomRentLimit == null} ? 'none' : ${@t.inr(coverage.roomRentLimit)} + ' / day'">none</dd>
+          <dt th:if="${payer.isInsurer()}">Approved so far</dt><dd th:if="${payer.isInsurer()}"><b th:text="${@t.inr(approved)}">0</b></dd>
+          <dt>Tariff</dt><dd th:text="${e.ratePlan}">plan</dd>
+        </dl>
+        <th:block th:if="${payer.isInsurer()}">
+          <table th:if="${!preauths.isEmpty()}">
+            <thead><tr><th>Pre-auth</th><th class="num">Asked</th><th class="num">Approved</th><th>Status</th></tr></thead>
+            <tbody><tr th:each="pa : ${preauths}">
+              <td><span class="mono" th:text="${pa.preauthNo}">PA</span><div class="hint" th:text="${pa.kind} + ' · ' + ${pa.diagnosis}">kind</div>
+                <div class="hint" th:if="${pa.remarks}" th:text="'TPA: ' + ${pa.remarks}"></div>
+                <div class="hint mono" th:if="${pa.tpaReference}" th:text="${pa.tpaReference}"></div></td>
+              <td class="num" th:text="${@t.inr(pa.requestedAmount)}">0</td>
+              <td class="num" th:text="${@t.inr(pa.approvedAmount)}">-</td>
+              <td><span th:replace="~{layout :: status(${pa.status})}"></span></td>
+            </tr></tbody>
+          </table>
+          <th:block th:each="pa : ${preauths}" th:if="${pa.isOpen()}">
+            <form th:action="@{/encounters/{n}/preauth/{p}/decision(n=${e.encounterNo},p=${pa.preauthNo})}" method="post">
+              <label th:text="'TPA answer for ' + ${pa.preauthNo} + ' (from the TPA portal / email)'">answer</label>
+              <div class="row">
+                <div><select name="decision" aria-label="Decision"><option>APPROVED</option><option>QUERY</option><option>DENIED</option></select></div>
+                <div><input name="approved" type="number" step="0.01" min="1" th:value="${pa.requestedAmount}" aria-label="Approved amount"></div>
+                <div><input name="tpaReference" type="text" placeholder="TPA approval ref" aria-label="TPA reference"></div>
+              </div>
+              <input name="remarks" type="text" placeholder="TPA remarks (needed for a query or denial)" aria-label="Remarks" style="margin-top:8px">
+              <div class="actions"><button class="btn secondary small" type="submit">Record TPA answer</button></div>
+            </form>
+          </th:block>
+          <form th:if="${open and #lists.isEmpty(preauths.?[isOpen()])}"
+                th:action="@{/encounters/{n}/preauth(n=${e.encounterNo})}" method="post">
+            <label th:text="${approved.signum() > 0} ? 'Ask the TPA for more (enhancement)' : 'Request pre-authorisation'">Request</label>
+            <div class="row">
+              <div><input name="amount" type="number" step="0.01" min="1" placeholder="Estimated amount" aria-label="Amount" required></div>
+              <div><input name="diagnosis" type="text" placeholder="Diagnosis / procedure" aria-label="Diagnosis" required maxlength="200"></div>
+              <div style="flex:0 0 auto"><button class="btn small" type="submit">Send to TPA</button></div>
+            </div>
+          </form>
+        </th:block>
+        <p th:if="${claim}" class="tabs-note">Claim <span class="mono" th:text="${claim.claimNo}">CLM</span> for
+          <b th:text="${@t.inr(claim.claimAmount)}">0</b> <span th:replace="~{layout :: status(${claim.status})}"></span>
+          · <a th:href="@{/claims}">claims desk</a></p>
+        <p th:if="${claim != null and claim.recoveredFromPatient().signum() > 0}" class="alert note">
+          The payer disallowed <b th:text="${@t.inr(claim.disallowedAmount)}">0</b> INR
+          (<span th:text="${claim.remarks}">reason</span>). It is billed to the patient, so the bill is open again.</p>
+      </th:block>
+
+      <h2 style="margin-top:22px">Bill and settle</h2>
       <th:block th:if="${open and e.isIp()}">
         <p class="tabs-note">Take an advance deposit at admission and top it up when the interim bill grows. Discharge makes the final bill and deducts everything already paid.</p>
         <div class="actions">

@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head('Claims')}"></head>
+<body>
+<th:block th:replace="~{layout :: top('claims')}"></th:block>
+<main>
+  <h1>Insurance and corporate claims</h1>
+  <p class="sub">What payers owe the hospital. A claim is raised at discharge for the payer's share; record each
+    settlement from the bank statement. TDS is tax the payer deducted at source: the hospital claims it back, so it is
+    not a loss. A disallowance is either written off or billed to the patient.</p>
+  <section class="card">
+    <h2>Outstanding by payer (ageing)</h2>
+    <table>
+      <thead><tr><th>Payer</th><th class="num">Open claims</th><th class="num">Outstanding</th><th class="num">Not yet due</th>
+        <th class="num">Overdue &le; 30 d</th><th class="num">31-60 d</th><th class="num">&gt; 60 d</th></tr></thead>
+      <tbody>
+      <tr th:if="${ageing.isEmpty()}"><td colspan="7" class="muted">Nothing outstanding.</td></tr>
+      <tr th:each="a : ${ageing}">
+        <td th:text="${a.payerName}">payer</td>
+        <td class="num" th:text="${a.open}">0</td>
+        <td class="num"><b th:text="${@t.inr(a.outstanding)}">0</b></td>
+        <td class="num" th:text="${@t.inr(a.notDue)}">0</td>
+        <td class="num" th:text="${@t.inr(a.overdue30)}">0</td>
+        <td class="num" th:text="${@t.inr(a.overdue60)}">0</td>
+        <td class="num" th:text="${@t.inr(a.overdueMore)}">0</td>
+      </tr>
+      </tbody>
+    </table>
+  </section>
+  <section class="card">
+    <div class="stats">
+      <a th:href="@{/claims}" th:classappend="${status == null or status == ''} ? 'on'">All</a>
+      <a th:each="st : ${ {'SUBMITTED','SETTLED','PARTLY_SETTLED','REJECTED'} }" th:href="@{/claims(status=${st})}"
+         th:classappend="${status == st} ? 'on'" th:text="${st}">S</a>
+    </div>
+    <table>
+      <thead><tr><th>Claim</th><th>Patient / admission</th><th>Payer</th><th class="num">Claimed</th><th>Status</th><th>Due</th><th></th></tr></thead>
+      <tbody>
+      <tr th:if="${claims.isEmpty()}"><td colspan="7" class="muted">No claims.</td></tr>
+      <tr th:each="c : ${claims}" th:with="enc=${encounters.get(c.encounterId)}, pt=${patients.get(enc.patientId)}">
+        <td class="mono" th:text="${c.claimNo}">CLM</td>
+        <td><span th:text="${pt.name}">name</span>
+          <div><a class="mono hint" th:href="@{/encounters/{n}(n=${enc.encounterNo})}" th:text="${enc.encounterNo}">IP</a></div></td>
+        <td th:text="${payerNames.get(c.payerCode)}">payer</td>
+        <td class="num" th:text="${@t.inr(c.claimAmount)}">0</td>
+        <td><span th:replace="~{layout :: status(${c.status})}"></span>
+          <div class="hint" th:if="${c.settledAt}" th:text="'Received ' + ${@t.inr(c.settledAmount)} + ' · TDS ' + ${@t.inr(c.tdsAmount)} + ' · disallowed ' + ${@t.inr(c.disallowedAmount)}"></div>
+          <div class="hint" th:if="${c.disallowanceAction}" th:text="${c.disallowanceAction == 'BILL_PATIENT'} ? 'Disallowance billed to patient' : 'Disallowance written off'"></div>
+          <div class="hint mono" th:if="${c.utr}" th:text="'UTR ' + ${c.utr}"></div></td>
+        <td><span th:text="${@t.of(c.dueAt)}">due</span>
+          <div th:if="${c.status == 'SUBMITTED' and c.dueAt.isBefore(now)}"><span class="badge bad">overdue</span></div></td>
+        <td><details th:if="${c.status == 'SUBMITTED'}"><summary class="btn secondary small">Record settlement</summary>
+          <form th:action="@{/claims/{n}/settle(n=${c.claimNo})}" method="post" style="min-width:300px">
+            <label>Received in bank</label><input name="settled" type="number" step="0.01" min="0" th:value="${c.claimAmount}" required>
+            <label>TDS deducted</label><input name="tds" type="number" step="0.01" min="0" value="0">
+            <label>UTR (bank reference)</label><input name="utr" type="text" maxlength="40">
+            <label>If something was disallowed</label>
+            <select name="action"><option value="">nothing disallowed</option><option value="WRITE_OFF">write it off</option><option value="BILL_PATIENT">bill the patient</option></select>
+            <label>Payer's remarks</label><input name="remarks" type="text" maxlength="255">
+            <div class="actions"><button class="btn small" type="submit">Save settlement</button></div>
+          </form></details></td>
+      </tr>
+      </tbody>
+    </table>
+  </section>
+</main>
+</body>
+</html>

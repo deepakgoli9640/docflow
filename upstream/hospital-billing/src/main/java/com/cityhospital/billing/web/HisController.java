@@ -189,7 +189,77 @@ public class HisController {
         }
         model.addAttribute("serviceGroups", byCategory);
         model.addAttribute("today", LocalDate.now(clock.withZone(properties.zone())));
+        var coverage = his.coverage(e.id()).orElse(null);
+        model.addAttribute("coverage", coverage);
+        model.addAttribute("payer", coverage == null ? null : his.payer(coverage.payerCode()).orElse(null));
+        model.addAttribute("payers", his.payers());
+        model.addAttribute("preauths", his.preauths(e.id()));
+        model.addAttribute("approved", his.approvedTotal(e.id()));
+        model.addAttribute("claim", his.claimOf(e.id()).orElse(null));
         return "encounter";
+    }
+
+    @PostMapping("/encounters/{no}/coverage")
+    String coverage(@PathVariable String no, @RequestParam String payerCode, @RequestParam String policyNo,
+            @RequestParam String memberId, @RequestParam BigDecimal sumInsured,
+            @RequestParam(required = false) BigDecimal copayPct, @RequestParam(required = false) BigDecimal roomRentLimit,
+            Principal user, RedirectAttributes flash) {
+        return act(no, flash, () -> {
+            service.attachCoverage(no, payerCode, policyNo, memberId, sumInsured, copayPct, roomRentLimit, user.getName());
+            return "Payer attached. Charges are now at the payer's agreed tariff.";
+        });
+    }
+
+    @PostMapping("/encounters/{no}/preauth")
+    String preauth(@PathVariable String no, @RequestParam BigDecimal amount, @RequestParam String diagnosis,
+            Principal user, RedirectAttributes flash) {
+        return act(no, flash, () -> {
+            var p = service.requestPreauth(no, amount, diagnosis, user.getName());
+            return p.kind().equals("INITIAL") ? "Pre-authorisation " + p.preauthNo() + " sent to the TPA."
+                    : "Enhancement " + p.preauthNo() + " sent to the TPA.";
+        });
+    }
+
+    @PostMapping("/encounters/{no}/preauth/{pa}/decision")
+    String decide(@PathVariable String no, @PathVariable String pa, @RequestParam String decision,
+            @RequestParam(required = false) BigDecimal approved, @RequestParam(required = false) String tpaReference,
+            @RequestParam(required = false) String remarks, Principal user, RedirectAttributes flash) {
+        return act(no, flash, () -> {
+            var p = service.decidePreauth(pa, decision, approved, tpaReference, remarks, user.getName());
+            return p.preauthNo() + ": " + p.status() + (p.approvedAmount() == null ? "" : " for " + p.approvedAmount() + " INR");
+        });
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    @GetMapping("/claims")
+    String claims(@RequestParam(required = false) String status, Model model) {
+        var list = his.claims(status == null || status.isBlank() ? null : status, 300);
+        model.addAttribute("claims", list);
+        model.addAttribute("status", status);
+        model.addAttribute("ageing", his.ageing(clock.instant()));
+        model.addAttribute("now", clock.instant());
+        model.addAttribute("payerNames", his.payers().stream().collect(Collectors.toMap(p -> p.code(), p -> p.name())));
+        model.addAttribute("encounters", list.stream().map(c -> c.encounterId()).distinct()
+                .collect(Collectors.toMap(id -> id, id -> his.encounter(id).orElseThrow())));
+        model.addAttribute("patients", list.stream().map(c -> his.encounter(c.encounterId()).orElseThrow().patientId())
+                .distinct().collect(Collectors.toMap(id -> id, id -> his.patient(id).orElseThrow())));
+        return "claims";
+    }
+
+    @PostMapping("/claims/{no}/settle")
+    String settleClaim(@PathVariable String no, @RequestParam BigDecimal settled,
+            @RequestParam(required = false) BigDecimal tds, @RequestParam(required = false) String utr,
+            @RequestParam(required = false) String action, @RequestParam(required = false) String remarks,
+            Principal user, RedirectAttributes flash) {
+        try {
+            var c = service.settleClaim(no, settled, tds, utr, action, remarks, user.getName());
+            flash.addFlashAttribute("msg", c.claimNo() + " " + c.status() + ": received " + c.settledAmount()
+                    + ", TDS " + c.tdsAmount() + ", disallowed " + c.disallowedAmount()
+                    + ("BILL_PATIENT".equals(c.disallowanceAction()) ? " (billed to the patient)" : ""));
+        } catch (BillingException e) {
+            flash.addFlashAttribute("err", e.getMessage());
+        }
+        return "redirect:/claims";
     }
 
     @PostMapping("/encounters/{no}/charges")
@@ -297,6 +367,9 @@ public class HisController {
                 Collectors.toList())));
         model.addAttribute("receipts", his.receipts(e.id()).stream()
                 .filter(r -> !r.createdAt().isAfter(inv.createdAt())).toList());
+        model.addAttribute("coverage", his.coverage(e.id()).orElse(null));
+        model.addAttribute("payer", inv.payerCode() == null ? null : his.payer(inv.payerCode()).orElse(null));
+        model.addAttribute("claim", his.claimOf(e.id()).filter(c -> c.invoiceId().equals(inv.id())).orElse(null));
         return "invoice";
     }
 
