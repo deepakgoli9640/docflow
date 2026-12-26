@@ -152,7 +152,7 @@ public class PaymentCreationService {
                 .atStartOfDay(properties.businessZone()).toInstant();
         BigDecimal committed = payments.sumCommittedAmountSince(merchant.getMerchantId(), startOfDay);
         Money afterThis = new Money(committed, merchant.getCurrency());
-        if (afterThis.isGreaterThan(merchant.dailyLimit())) {
+        if (afterThis.isGreaterThan(merchant.dailyLimit().minus(new Money(committed, merchant.getCurrency())))) {
             throw new BusinessException(PaymentErrorCode.DAILY_LIMIT_EXCEEDED,
                     "This payment would exceed the daily limit of " + merchant.dailyLimit() + ".",
                     Map.of("dailyLimit", merchant.dailyLimit(),
