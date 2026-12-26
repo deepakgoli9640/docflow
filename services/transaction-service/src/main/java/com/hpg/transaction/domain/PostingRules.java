@@ -27,8 +27,8 @@ public final class PostingRules {
     /** Refund completed: we owe the hospital less, the provider paid the patient back. */
     public static List<LedgerEntry> refund(UUID merchantId, Money amount) {
         return List.of(
-                LedgerEntry.debit(LedgerAccounts.merchantPayable(merchantId), amount),
-                LedgerEntry.credit(LedgerAccounts.PROVIDER_CLEARING, amount));
+                LedgerEntry.credit(LedgerAccounts.merchantPayable(merchantId), amount),
+                LedgerEntry.debit(LedgerAccounts.PROVIDER_CLEARING, amount));
     }
 
     /**
