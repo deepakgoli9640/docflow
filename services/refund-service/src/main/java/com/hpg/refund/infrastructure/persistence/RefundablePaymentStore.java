@@ -67,7 +67,7 @@ public class RefundablePaymentStore {
                         UPDATE refundable_payments
                            SET reserved_amount = reserved_amount + ?, version = version + 1, updated_at = ?
                          WHERE payment_id = ? AND merchant_id = ? AND currency = ?
-                           AND captured_amount - reserved_amount >= ?""",
+                           AND captured_amount - reserved_amount-refunded_amount >= ?""",
                 amount.amount(), Timestamp.from(now), paymentId, merchantId, amount.currency(), amount.amount()) == 1;
     }
 
