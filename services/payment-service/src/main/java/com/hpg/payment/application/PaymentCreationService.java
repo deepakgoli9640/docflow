@@ -76,7 +76,9 @@ public class PaymentCreationService {
     @PreAuthorize("hasRole('MERCHANT')")
     public PaymentResult create(CreatePaymentCommand command, String idempotencyKey, Object rawRequest) {
         idempotency.requireValidKey(idempotencyKey);
-        String requestHash = idempotency.hash(rawRequest);
+        // Hash the bill identity rather than the raw JSON, so a client retry that re-orders or re-formats
+        // optional fields still counts as the same request.
+        String requestHash = idempotency.hash(command.merchantReference());
         validateReturnUrl(command.returnUrl());
 
         PaymentResult result;

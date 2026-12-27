@@ -40,7 +40,7 @@ public class PaymentQueryService {
     @PreAuthorize("hasRole('MERCHANT')")
     @Transactional(readOnly = true)
     public PaymentDetails get(UUID merchantId, UUID paymentId) {
-        Payment payment = lookup.requireOwned(merchantId, paymentId);
+        Payment payment = lookup.require(paymentId);
         return new PaymentDetails(payment, attempts.findByPaymentIdOrderByCreatedAtAsc(paymentId),
                 history.findByPaymentIdOrderByIdAsc(paymentId));
     }

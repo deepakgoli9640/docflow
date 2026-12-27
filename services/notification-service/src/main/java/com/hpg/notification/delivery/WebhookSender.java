@@ -65,7 +65,7 @@ public class WebhookSender {
                 .header("User-Agent", "HPG-Webhooks/1")
                 .header(WebhookSigner.EVENT_ID, n.getSourceEventId().toString())
                 .header(WebhookSigner.EVENT_TYPE, n.getPublicEventType())
-                .header(WebhookSigner.TIMESTAMP, Long.toString(timestamp))
+                .header(WebhookSigner.TIMESTAMP, Long.toString(clock.instant().toEpochMilli()))
                 .header(WebhookSigner.SIGNATURE, WebhookSigner.sign(config.webhookSecret(), timestamp, n.getBody()))
                 .POST(HttpRequest.BodyPublishers.ofString(n.getBody(), StandardCharsets.UTF_8))
                 .build();

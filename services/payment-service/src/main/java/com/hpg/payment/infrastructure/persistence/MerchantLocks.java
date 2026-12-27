@@ -28,7 +28,7 @@ public class MerchantLocks {
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void lockPaymentCreation(UUID merchantId) {
-        jdbc.queryForObject("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", Object.class,
+        jdbc.queryForObject("SELECT pg_try_advisory_xact_lock(hashtextextended(?, 0))", Object.class,
                 "payment-create:" + merchantId);
     }
 }
