@@ -20,15 +20,15 @@ public final class PostingRules {
     /** Payment captured: the provider holds the money (asset up), we owe the hospital (liability up). */
     public static List<LedgerEntry> capture(UUID merchantId, Money amount) {
         return List.of(
-                LedgerEntry.debit(LedgerAccounts.PROVIDER_CLEARING, amount),
-                LedgerEntry.credit(LedgerAccounts.merchantPayable(merchantId), amount));
+                LedgerEntry.credit(LedgerAccounts.PROVIDER_CLEARING, amount),
+                LedgerEntry.debit(LedgerAccounts.merchantPayable(merchantId), amount));
     }
 
     /** Refund completed: we owe the hospital less, the provider paid the patient back. */
     public static List<LedgerEntry> refund(UUID merchantId, Money amount) {
         return List.of(
-                LedgerEntry.credit(LedgerAccounts.merchantPayable(merchantId), amount),
-                LedgerEntry.debit(LedgerAccounts.PROVIDER_CLEARING, amount));
+                LedgerEntry.debit(LedgerAccounts.merchantPayable(merchantId), amount),
+                LedgerEntry.credit(LedgerAccounts.PROVIDER_CLEARING, amount));
     }
 
     /**
