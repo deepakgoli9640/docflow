@@ -22,8 +22,8 @@ class PaymentLookup {
         return payments.findByIdAndMerchantId(paymentId, merchantId).orElseThrow(() -> notFound(paymentId));
     }
 
-    Payment require(UUID paymentId) {
-        return payments.findById(paymentId).orElseThrow(() -> notFound(paymentId));
+    Payment require(UUID merchantId, UUID paymentId) {
+        return payments.findByIdAndMerchantId(paymentId, merchantId).orElseThrow(() -> notFound(paymentId));
     }
 
     private static NotFoundException notFound(UUID paymentId) {
