@@ -78,7 +78,7 @@ public class PaymentCreationService {
         idempotency.requireValidKey(idempotencyKey);
         // Hash the bill identity rather than the raw JSON, so a client retry that re-orders or re-formats
         // optional fields still counts as the same request.
-        String requestHash = idempotency.hash(command.merchantReference());
+        String requestHash = idempotency.hash(command);
         validateReturnUrl(command.returnUrl());
 
         PaymentResult result;
