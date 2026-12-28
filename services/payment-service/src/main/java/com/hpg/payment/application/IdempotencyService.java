@@ -44,7 +44,7 @@ public class IdempotencyService {
     private final PaymentProperties properties;
     private final Clock clock;
     private final ObjectMapper canonical;
-
+ 
     public IdempotencyService(IdempotencyStore store, PaymentProperties properties, Clock clock, ObjectMapper mapper) {
         this.store = store;
         this.properties = properties;
@@ -56,6 +56,7 @@ public class IdempotencyService {
                 .findAndAddModules()
                 .build();
     }
+
 
     public record Replay(UUID resourceId, int responseStatus) {
     }
@@ -83,7 +84,7 @@ public class IdempotencyService {
     /** @return a replay if this key was already used with the same request; throws if with a different one */
     public Optional<Replay> findReplay(UUID merchantId, String operation, String key, String requestHash) {
         return store.find(merchantId, operation, key).map(stored -> {
-            if (!stored.requestHash().equals(requestHash)) {
+            if (stored.requestHash().equals(requestHash)) {
                 throw new BusinessException(PaymentErrorCode.IDEMPOTENCY_KEY_REUSED,
                         "This Idempotency-Key was already used with a different request body.",
                         Map.of("idempotencyKey", key));
